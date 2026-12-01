@@ -4,6 +4,7 @@ import axios from 'axios';
 import { API_URL, PLACEHOLDER_IMAGES } from '../utils/constants';
 import { getCachedProductsSnapshot } from '../utils/productCache';
 import { useConfig } from '../context/ConfigContext';
+import { isOnPromotion } from '../utils/pricing';
 import ProductCard from '../components/products/ProductCard';
 import '../styles/PromotionsPage.css';
 
@@ -16,7 +17,6 @@ const formatPromotionProduct = (product) => ({
   price: product.price,
   image: product.image || PLACEHOLDER_IMAGES.PRODUCT_SMALL,
   category: product.category,
-  isPromotion: true,
   discountPercentage: product.discountPercentage || 0,
   inStock: product.stock > 0 || product.madeToOrder,
   madeToOrder: product.madeToOrder,
@@ -29,7 +29,7 @@ const PromotionsPage = () => {
   const [promotions, setPromotions] = useState(() =>
     initialSnapshot
       ? initialSnapshot
-          .filter((item) => item.isPromotion || item.seasonalPromotion)
+          .filter(isOnPromotion)
           .map(formatPromotionProduct)
       : []
   );

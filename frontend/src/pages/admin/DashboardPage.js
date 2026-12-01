@@ -17,6 +17,7 @@ const DashboardPage = () => {
   const [promotionProducts, setPromotionProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadWarning, setLoadWarning] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -42,20 +43,33 @@ const DashboardPage = () => {
 
         if (!active) return;
 
+        const failedSections = [];
         if (productsRes.status === 'fulfilled' && Array.isArray(productsRes.value.data)) {
           setPromotionProducts(productsRes.value.data.filter((p) => p.isPromotion));
+        } else if (productsRes.status === 'rejected') {
+          failedSections.push('productos');
         }
 
         if (statsRes.status === 'fulfilled' && statsRes.value.data) {
           setStats(statsRes.value.data);
+        } else if (statsRes.status === 'rejected') {
+          failedSections.push('estadísticas');
         }
 
         if (topRes.status === 'fulfilled' && Array.isArray(topRes.value.data)) {
           setTopProducts(topRes.value.data.slice(0, 5));
+        } else if (topRes.status === 'rejected') {
+          failedSections.push('productos más vendidos');
         }
 
         if (ordersRes.status === 'fulfilled' && Array.isArray(ordersRes.value.data)) {
           setRecentOrders(ordersRes.value.data);
+        } else if (ordersRes.status === 'rejected') {
+          failedSections.push('pedidos recientes');
+        }
+
+        if (failedSections.length > 0) {
+          setLoadWarning(`Error al cargar ${failedSections.join(', ')}.`);
         }
 
         setLoading(false);
@@ -102,7 +116,7 @@ const DashboardPage = () => {
   }
 
   const pendingOrders = recentOrders.filter(
-    (order) => order.status === 'pending' || order.status === 'processing'
+    (order) => ['pending', 'confirmed', 'preparing'].includes(order.status)
   );
 
   return (
@@ -116,6 +130,13 @@ const DashboardPage = () => {
           </button>
         </div>
       </div>
+
+      {loadWarning && (
+        <div className="admin-dashboard-error" role="alert" style={{ marginBottom: '1rem' }}>
+          <i className="fas fa-exclamation-circle"></i>
+          <p>{loadWarning}</p>
+        </div>
+      )}
       
       <DashboardStats />
       
@@ -265,7 +286,7 @@ const DashboardPage = () => {
                     {new Date(order.createdAt).toLocaleDateString('es-AR', { day: '2-digit', month: 'short' })}
                   </div>
                   <div className={`order-status ${order.status || 'pending'}`}>
-                    {order.status === 'processing' ? 'En proceso' : 'Pendiente'}
+                    {order.status === 'preparing' ? 'En preparación' : order.status === 'confirmed' ? 'Confirmado' : 'Pendiente'}
                   </div>
                   <div className="order-actions">
                     <a href="/admin/orders" className="view-button">Ver</a>

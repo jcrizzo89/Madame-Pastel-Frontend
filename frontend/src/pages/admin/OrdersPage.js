@@ -56,6 +56,9 @@ const OrdersPage = () => {
     });
   };
 
+  const getCustomerName = (customer = {}) =>
+    customer.name || `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || 'Cliente';
+
   // Aplicar filtros
   const filteredOrders = orders.filter(order => {
     // Filtro por estado
@@ -92,13 +95,15 @@ const OrdersPage = () => {
     // Filtro por búsqueda
     if (filters.search) {
       const searchLower = filters.search.toLowerCase();
-      const customerNameLower = `${order.customer.firstName} ${order.customer.lastName}`.toLowerCase();
-      const orderIdLower = order._id.toLowerCase();
-      
-      if (!customerNameLower.includes(searchLower) && 
-          !orderIdLower.includes(searchLower) && 
-          !order.customer.email.toLowerCase().includes(searchLower) &&
-          !order.customer.phone.toLowerCase().includes(searchLower)) {
+      const customerNameLower = getCustomerName(order.customer).toLowerCase();
+      const orderIdLower = String(order._id || '').toLowerCase();
+      const emailLower = String(order.customer?.email || '').toLowerCase();
+      const phoneLower = String(order.customer?.phone || '').toLowerCase();
+
+      if (!customerNameLower.includes(searchLower) &&
+          !orderIdLower.includes(searchLower) &&
+          !emailLower.includes(searchLower) &&
+          !phoneLower.includes(searchLower)) {
         return false;
       }
     }
@@ -129,9 +134,10 @@ const OrdersPage = () => {
   // Actualizar estado del pedido
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
     try {
-      await axios.put(`${API_URL}/orders/${orderId}/status`, 
+      await axios.patch(
+        `${API_URL}/orders/${orderId}/status`,
         { status: newStatus },
-        { headers: { Authorization: `Bearer ${token}` }}
+        { headers: { Authorization: `Bearer ${token}` } }
       );
       
       // Actualizar la lista de pedidos
@@ -147,7 +153,7 @@ const OrdersPage = () => {
       }
       
       // Mensaje de éxito
-      alert(`Estado del pedido actualizado a: ${newStatus}`);
+      alert(`Estado del pedido actualizado a: ${statusLabels[newStatus]?.label || newStatus}`);
     } catch (err) {
       console.error("Error updating order status:", err);
       alert('Error al actualizar el estado del pedido');
@@ -164,8 +170,9 @@ const OrdersPage = () => {
   // Estados para la interfaz de usuario
   const statusLabels = {
     pending: { label: 'Pendiente', color: '#f9a825', icon: 'fa-clock' },
-    processing: { label: 'En proceso', color: '#2196f3', icon: 'fa-cog' },
-    shipped: { label: 'Enviado', color: '#9c27b0', icon: 'fa-truck' },
+    confirmed: { label: 'Confirmado', color: '#2196f3', icon: 'fa-check' },
+    preparing: { label: 'En preparación', color: '#ff9800', icon: 'fa-cog' },
+    ready: { label: 'Listo', color: '#9c27b0', icon: 'fa-box' },
     delivered: { label: 'Entregado', color: '#4caf50', icon: 'fa-check-circle' },
     cancelled: { label: 'Cancelado', color: '#f44336', icon: 'fa-times-circle' }
   };
@@ -217,8 +224,9 @@ const OrdersPage = () => {
           >
             <option value="all">Todos los estados</option>
             <option value="pending">Pendientes</option>
-            <option value="processing">En proceso</option>
-            <option value="shipped">Enviados</option>
+            <option value="confirmed">Confirmados</option>
+            <option value="preparing">En preparación</option>
+            <option value="ready">Listos</option>
             <option value="delivered">Entregados</option>
             <option value="cancelled">Cancelados</option>
           </select>
@@ -280,10 +288,10 @@ const OrdersPage = () => {
                   </td>
                   <td className="admin-order-customer">
                     <div className="admin-customer-name">
-                      {order.customer.firstName} {order.customer.lastName}
+                      {getCustomerName(order.customer)}
                     </div>
                     <div className="admin-customer-email">
-                      {order.customer.email}
+                      {order.customer?.email}
                     </div>
                   </td>
                   <td className="admin-order-date">
@@ -293,14 +301,19 @@ const OrdersPage = () => {
                     ${getOrderTotal(order).toFixed(2)}
                   </td>
                   <td className="admin-order-status">
-                    <span className="admin-status-badge" style={{ backgroundColor: statusLabels[order.status].color }}>
-                      <i className={`fas ${statusLabels[order.status].icon}`}></i>
-                      {statusLabels[order.status].label}
-                    </span>
+                    {(() => {
+                      const info = statusLabels[order.status] || { label: order.status, color: '#777', icon: 'fa-question-circle' };
+                      return (
+                        <span className="admin-status-badge" style={{ backgroundColor: info.color }}>
+                          <i className={`fas ${info.icon}`}></i>
+                          {info.label}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="admin-order-payment">
                     <span className={`admin-payment-badge ${order.paymentStatus}`}>
-                      {order.paymentStatus === 'paid' ? (
+                      {order.paymentStatus === 'completed' ? (
                         <>
                           <i className="fas fa-check-circle"></i>
                           Pagado
@@ -349,16 +362,16 @@ const OrdersPage = () => {
               <div className="admin-order-info-section">
                 <div className="admin-info-card">
                   <h3>Información del Cliente</h3>
-                  <p><strong>Nombre:</strong> {selectedOrder.customer.firstName} {selectedOrder.customer.lastName}</p>
-                  <p><strong>Email:</strong> {selectedOrder.customer.email}</p>
-                  <p><strong>Teléfono:</strong> {selectedOrder.customer.phone}</p>
+                  <p><strong>Nombre:</strong> {getCustomerName(selectedOrder.customer)}</p>
+                  <p><strong>Email:</strong> {selectedOrder.customer?.email}</p>
+                  <p><strong>Teléfono:</strong> {selectedOrder.customer?.phone}</p>
                 </div>
                 
                 <div className="admin-info-card">
                   <h3>Información de Entrega</h3>
-                  <p><strong>Dirección:</strong> {selectedOrder.shippingAddress.street}, {selectedOrder.shippingAddress.number}</p>
-                  <p><strong>Ciudad:</strong> {selectedOrder.shippingAddress.city}</p>
-                  <p><strong>Código Postal:</strong> {selectedOrder.shippingAddress.postalCode}</p>
+                  <p><strong>Dirección:</strong> {selectedOrder.customer?.address || `${selectedOrder.shippingAddress?.street || ''} ${selectedOrder.shippingAddress?.number || ''}`.trim() || 'A confirmar'}</p>
+                  {selectedOrder.shippingAddress?.city && <p><strong>Ciudad:</strong> {selectedOrder.shippingAddress.city}</p>}
+                  {selectedOrder.shippingAddress?.postalCode && <p><strong>Código Postal:</strong> {selectedOrder.shippingAddress.postalCode}</p>}
                   <p><strong>Notas:</strong> {selectedOrder.notes || 'Sin notas'}</p>
                 </div>
                 
@@ -366,7 +379,7 @@ const OrdersPage = () => {
                   <h3>Información del Pago</h3>
                   <p><strong>Método:</strong> {selectedOrder.paymentMethod}</p>
                   <p><strong>Estado:</strong> {
-                    selectedOrder.paymentStatus === 'paid' ? 'Pagado' :
+                    selectedOrder.paymentStatus === 'completed' ? 'Pagado' :
                     selectedOrder.paymentStatus === 'pending' ? 'Pendiente' : 'Fallido'
                   }</p>
                   {selectedOrder.paymentId && (

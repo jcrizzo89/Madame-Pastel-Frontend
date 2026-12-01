@@ -1,4 +1,4 @@
-import { buildWhatsAppOrderMessage, buildWhatsAppOrderUrl } from './whatsappOrder';
+import { buildCustomCakeWhatsAppMessage, buildWhatsAppOrderMessage, buildWhatsAppOrderUrl } from './whatsappOrder';
 
 describe('WhatsApp order handoff', () => {
   const order = {
@@ -47,5 +47,33 @@ describe('WhatsApp order handoff', () => {
     expect(parsedUrl.hostname).toBe('wa.me');
     expect(parsedUrl.pathname).toBe('/5492235512021');
     expect(parsedUrl.searchParams.get('text')).toBe('Pedido: torta & cupcakes');
+  });
+
+  it('reads custom cake delivery date, time, payment method and notes from customer without undefined', () => {
+    const message = buildCustomCakeWhatsAppMessage({
+      size: 'mediana',
+      sponge: 'Vainilla',
+      fillings: ['Dulce de leche', 'Crema'],
+      decoration: 'classic',
+      extraSponge: false,
+      customer: {
+        name: 'Ana Pérez',
+        phone: '2235551234',
+        address: 'San Martín 2450',
+        city: 'Mar del Plata',
+        zipCode: '',
+        deliveryDate: '2026-12-10',
+        deliveryTime: '11:00',
+        paymentMethod: 'transfer',
+        notes: 'Sin nueces'
+      }
+    });
+
+    expect(message).not.toContain('undefined');
+    expect(message).not.toContain('()');
+    expect(message).toContain('Fecha solicitada: 2026-12-10');
+    expect(message).toContain('Horario solicitado: 11:00 hs');
+    expect(message).toContain('Medio de pago preferido: Transferencia');
+    expect(message).toContain('Nota: Sin nueces');
   });
 });

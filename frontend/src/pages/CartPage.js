@@ -106,6 +106,7 @@ const CartPage = () => {
                       type="button"
                       className="quantity-btn"
                       onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
+                      disabled={typeof item.stock === 'number' && item.quantity >= item.stock}
                       aria-label={`Sumar una unidad de ${item.name}`}
                     >
                       <FaPlus aria-hidden="true" />

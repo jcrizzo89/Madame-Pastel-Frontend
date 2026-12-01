@@ -2,14 +2,15 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const { authMiddleware, isSuperAdmin } = require('../middleware/authMiddleware');
+const { sendServerError } = require('../utils/httpErrors');
 
 // Rutas básicas de usuario
 // Nota: La mayor parte de la funcionalidad de usuario ya está en authRoutes.js
 // Este archivo existe para manejar operaciones específicas de usuario como obtener perfiles, etc.
 
 router.get('/profile', authMiddleware, (req, res) => {
-  const { _id, name, email, role } = req.user;
-  return res.json({ _id, name, email, role });
+  const { _id, username, email, role } = req.user;
+  return res.json({ _id, username, email, role });
 });
 
 router.get('/all', authMiddleware, isSuperAdmin, async (req, res) => {
@@ -17,8 +18,7 @@ router.get('/all', authMiddleware, isSuperAdmin, async (req, res) => {
     const users = await User.find().select('username email role active lastLogin createdAt').sort({ createdAt: -1 });
     res.json(users);
   } catch (error) {
-    console.error('Error al obtener usuarios:', error);
-    res.status(500).json({ error: error.message });
+    sendServerError(res, error, 'Error al obtener usuarios');
   }
 });
 
@@ -57,7 +57,7 @@ router.delete('/:id', authMiddleware, isSuperAdmin, async (req, res) => {
     await user.deleteOne();
     res.status(200).json({ message: 'Usuario eliminado' });
   } catch (error) {
-    res.status(500).json({ message: 'No se pudo eliminar el usuario', error: error.message });
+    sendServerError(res, error, 'No se pudo eliminar el usuario');
   }
 });
 

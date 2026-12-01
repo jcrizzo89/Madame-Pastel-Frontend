@@ -13,6 +13,12 @@ const formatDeliverySchedule = (time) => {
   return 'A coordinar según horario del evento (a partir de las 09:00 hs)';
 };
 
+const formatAddressLine = ({ address, city, zipCode } = {}) => {
+  const locationParts = [address?.trim(), city?.trim()].filter(Boolean);
+  const zip = zipCode ? String(zipCode).trim() : '';
+  return `${locationParts.join(', ')}${zip ? ` (${zip})` : ''}`;
+};
+
 export const buildWhatsAppOrderMessage = ({ formData, cart }) => {
   const items = cart.items
     .map(item => `• ${item.quantity} × ${item.name} — ${formatARS(item.price * item.quantity)}`)
@@ -29,7 +35,7 @@ export const buildWhatsAppOrderMessage = ({ formData, cart }) => {
     '',
     `Nombre: ${formData.name}`,
     `Mi teléfono: ${formData.phone}`,
-    `Dirección: ${formData.address}, ${formData.city} (${formData.zipCode})`,
+    `Dirección: ${formatAddressLine(formData)}`,
     `Fecha solicitada: ${formData.deliveryDate}`,
     `Horario solicitado: ${formatDeliverySchedule(formData.deliveryTime)}`,
     `Medio de pago preferido: ${paymentLabels[formData.paymentMethod] || formData.paymentMethod}`,
@@ -50,6 +56,11 @@ export const buildCustomCakeWhatsAppMessage = (selection) => {
   const basePrice = size.price;
   const subtotal = basePrice + (selection.extraSponge ? EXTRA_SPONGE_PRICE : 0);
   const personalized = selection.decoration === 'personalized';
+  const customer = selection.customer || {};
+  const deliveryDate = selection.deliveryDate ?? customer.deliveryDate ?? '';
+  const deliveryTime = selection.deliveryTime ?? customer.deliveryTime ?? '';
+  const paymentMethod = selection.paymentMethod ?? customer.paymentMethod ?? '';
+  const notes = selection.notes ?? customer.notes ?? '';
 
   return [
     'Hola Madame Pastel, quiero pedir una torta personalizada:',
@@ -65,13 +76,13 @@ export const buildCustomCakeWhatsAppMessage = (selection) => {
     'Envío: a confirmar',
     'Total final: a confirmar',
     '',
-    `Nombre: ${selection.customer.name}`,
-    `Mi teléfono: ${selection.customer.phone}`,
-    `Dirección: ${selection.customer.address}, ${selection.customer.city} (${selection.customer.zipCode})`,
-    `Fecha solicitada: ${selection.deliveryDate}`,
-    `Horario solicitado: ${formatDeliverySchedule(selection.deliveryTime)}`,
-    `Medio de pago preferido: ${paymentLabels[selection.paymentMethod] || selection.paymentMethod}`,
-    selection.notes ? `Nota: ${selection.notes}` : null,
+    `Nombre: ${customer.name}`,
+    `Mi teléfono: ${customer.phone}`,
+    `Dirección: ${formatAddressLine(customer)}`,
+    `Fecha solicitada: ${deliveryDate}`,
+    `Horario solicitado: ${formatDeliverySchedule(deliveryTime)}`,
+    `Medio de pago preferido: ${paymentLabels[paymentMethod] || paymentMethod}`,
+    notes ? `Nota: ${notes}` : null,
     '',
     'Por favor confirmen disponibilidad, costo de envío e importe final.'
   ].filter(line => line !== null).join('\n');

@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { useCart } from '../context/CartContext';
 import { FaShoppingCart, FaMinus, FaPlus, FaArrowLeft } from 'react-icons/fa';
-import { API_URL } from '../utils/constants';
+import { API_ENDPOINTS, API_URL } from '../utils/constants';
 import { getCachedProductById } from '../utils/productCache';
 import '../styles/ProductDetailPage.css';
 
@@ -36,6 +36,9 @@ const ProductDetailPage = () => {
       .finally(() => {
         if (active) setLoading(false);
       });
+    if (/^[0-9a-fA-F]{24}$/.test(String(id || '')) && typeof axios?.post === 'function') {
+      Promise.resolve(axios.post(API_ENDPOINTS.STATISTICS.PRODUCT_VIEW, { productId: id })).catch(() => {});
+    }
     return () => {
       active = false;
     };

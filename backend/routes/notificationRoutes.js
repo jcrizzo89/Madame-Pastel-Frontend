@@ -17,8 +17,7 @@ router.post('/test-email', protect, isAdmin, async (req, res) => {
     
     let result;
     const testUser = {
-      firstName: 'Cliente',
-      lastName: 'Prueba',
+      name: 'Cliente Prueba',
       email: email
     };
     
@@ -29,22 +28,13 @@ router.post('/test-email', protect, isAdmin, async (req, res) => {
           _id: 'TEST12345',
           createdAt: new Date(),
           status: 'confirmed',
-          items: [
-            { name: 'Torta de Chocolate', quantity: 1, price: 2500, options: 'Sin TACC' },
+          customer: testUser,
+          products: [
+            { name: 'Torta de Chocolate', quantity: 1, price: 2500 },
             { name: 'Cupcakes de Vainilla', quantity: 6, price: 300 }
           ],
-          subtotal: 4300,
-          deliveryFee: 500,
-          discountAmount: 0,
-          total: 4800,
-          deliveryMethod: 'delivery',
-          paymentMethod: 'transfer',
-          shippingAddress: {
-            street: 'Calle Ejemplo 123',
-            city: 'Mar del Plata',
-            zipCode: '7600',
-            instructions: 'Timbre 2B'
-          }
+          totalAmount: 4300,
+          paymentMethod: 'transfer'
         };
         result = await emailService.sendOrderConfirmation(testOrder, testUser);
         break;
@@ -90,6 +80,10 @@ router.post('/send-promotion', protect, isAdmin, async (req, res) => {
     if (!promotionId) {
       return res.status(400).json({ error: 'El ID de la promoción es requerido' });
     }
+
+    if (!['customers', 'subscribers'].includes(userSegment)) {
+      return res.status(400).json({ error: 'Se requiere un segmento de usuarios válido (customers o subscribers)' });
+    }
     
     // Buscar la promoción
     const promotion = await Product.findById(promotionId);
@@ -120,13 +114,11 @@ router.post('/send-promotion', protect, isAdmin, async (req, res) => {
       }))
     };
     
-    // Buscar usuarios para enviar el correo
-    let query = {};
-    if (userSegment === 'customers') {
-      query = { role: 'customer', hasOrdered: true };
-    } else if (userSegment === 'subscribers') {
-      query = { isSubscribed: true };
-    }
+    // Buscar usuarios excluyendo personal y administradores
+    const baseRoleFilter = { role: { $nin: ['admin', 'superadmin', 'staff'] } };
+    const query = userSegment === 'customers'
+      ? { ...baseRoleFilter, role: 'customer', hasOrdered: true }
+      : { ...baseRoleFilter, isSubscribed: true };
     
     const users = await User.find(query);
     if (users.length === 0) {
@@ -184,11 +176,10 @@ router.post('/order-notification', protect, isAdmin, async (req, res) => {
     if (!order) {
       return res.status(404).json({ error: 'Pedido no encontrado' });
     }
-    
-    // Buscar el cliente
-    const customer = await User.findById(order.customer);
-    if (!customer) {
-      return res.status(404).json({ error: 'Cliente no encontrado' });
+
+    const customer = order.customer;
+    if (!customer || !customer.email) {
+      return res.status(400).json({ error: 'El pedido no tiene un correo de cliente válido' });
     }
     
     // Enviar notificación según el tipo

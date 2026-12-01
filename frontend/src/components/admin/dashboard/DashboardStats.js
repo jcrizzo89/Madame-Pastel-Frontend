@@ -3,6 +3,8 @@ import axios from 'axios';
 import { Line } from 'react-chartjs-2';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { API_URL } from '../../../utils/constants';
+import { getAdminAuthConfig } from '../../../utils/adminAuth';
 import '../../../styles/admin/DashboardStats.css';
 
 const DashboardStats = () => {
@@ -17,7 +19,7 @@ const DashboardStats = () => {
   const fetchDashboardStats = async () => {
     try {
       setLoading(true);
-      const response = await axios.get('/api/orders/reports/dashboard-summary');
+      const response = await axios.get(`${API_URL}/orders/reports/dashboard-summary`, getAdminAuthConfig());
       setStatsData(response.data);
       setLoading(false);
     } catch (error) {

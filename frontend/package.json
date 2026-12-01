@@ -31,6 +31,12 @@
     "test": "react-scripts test",
     "eject": "react-scripts eject"
   },
+  "jest": {
+    "moduleNameMapper": {
+      "^fast-check$": "<rootDir>/node_modules/fast-check/lib/cjs/fast-check.js",
+      "^pure-rand/(.*)$": "<rootDir>/node_modules/pure-rand/lib/$1.js"
+    }
+  },
   "homepage": "/",
   "eslintConfig": {
     "extends": [
@@ -51,6 +57,7 @@
     ]
   },
   "devDependencies": {
+    "fast-check": "^4.11.0",
     "gh-pages": "^6.3.0"
   }
 }

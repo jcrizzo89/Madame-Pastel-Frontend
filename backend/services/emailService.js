@@ -1,39 +1,78 @@
 const { createTransporter } = require('../config/emailConfig');
+const Configuration = require('../models/Configuration');
+
+const normalizeOrigin = (url) => (typeof url === 'string' && url.trim() ? url.trim().replace(/\/+$/, '') : null);
 
 // Servicio de email para la aplicación
 class EmailService {
   constructor() {
     this.transporterPromise = null;
-    this.defaultEmail = process.env.EMAIL_FROM;
+    this.defaultEmail = process.env.EMAIL_FROM || null;
   }
 
   getTransporter() {
     if (!this.transporterPromise) this.transporterPromise = createTransporter();
     return this.transporterPromise;
   }
-  
+
+  async getBusinessInfo() {
+    let config = null;
+    try {
+      config = await Configuration.findOne({ isDefault: true });
+    } catch (_) {
+      config = null;
+    }
+
+    const baseUrl = normalizeOrigin(process.env.FRONTEND_URL);
+    const whatsapp = config?.socialLinks?.whatsapp || process.env.STORE_WHATSAPP || null;
+    const storePhone = config?.contactInfo?.phone || whatsapp || process.env.STORE_PHONE || null;
+    const storeAddress = config?.contactInfo?.address || process.env.STORE_ADDRESS || null;
+    const storeEmail = config?.contactInfo?.email || process.env.STORE_EMAIL || this.defaultEmail || null;
+    const instagramLink = config?.socialLinks?.instagram || null;
+    const facebookLink = config?.socialLinks?.facebook || null;
+    const bankDetailsText = config?.paymentOptions?.bankTransfer?.accountDetails || null;
+
+    return {
+      storeName: config?.storeName || 'Madame Pastel',
+      storeLogo: baseUrl && config?.logoUrl ? `${baseUrl}${config.logoUrl.startsWith('/') ? '' : '/'}${config.logoUrl}` : null,
+      storeEmail,
+      storePhone,
+      storeAddress,
+      whatsappNumber: whatsapp,
+      instagramLink,
+      facebookLink,
+      baseUrl,
+      bankAccountDetails: bankDetailsText,
+      bankAccountName: process.env.BANK_ACCOUNT_NAME || null,
+      bankAccountCBU: process.env.BANK_CBU || null,
+      bankAccountAlias: process.env.BANK_ALIAS || null,
+      bankName: process.env.BANK_NAME || null
+    };
+  }
+
   // Función para enviar un correo genérico
   async sendEmail(options) {
     try {
+      const business = await this.getBusinessInfo();
       const mailOptions = {
-        from: options.from || this.defaultEmail,
+        from: options.from || this.defaultEmail || business.storeEmail,
         to: options.to,
         subject: options.subject,
         template: options.template,
         context: {
           ...options.context,
-          storeName: 'Madame Pastel',
-          storeLogo: 'https://madamepastel.com/logo.png', // Reemplazar con la URL real del logo
-          storeEmail: 'madamepastelmdp@gmail.com',
-          storePhone: '+54 9 223 123 4567',
-          storeAddress: 'Calle Ejemplo 123, Mar del Plata, Argentina',
+          storeName: business.storeName,
+          storeLogo: business.storeLogo,
+          storeEmail: business.storeEmail,
+          storePhone: business.storePhone,
+          storeAddress: business.storeAddress,
           currentYear: new Date().getFullYear(),
-          instagramLink: 'https://www.instagram.com/madamepastelmdp',
-          facebookLink: 'https://www.facebook.com/madamepastelmdp',
-          unsubscribeLink: 'https://madamepastel.com/unsubscribe',
-        },
+          instagramLink: business.instagramLink,
+          facebookLink: business.facebookLink,
+          unsubscribeLink: business.baseUrl ? `${business.baseUrl}/unsubscribe` : null
+        }
       };
-      
+
       const transporter = await this.getTransporter();
       const info = await transporter.sendMail(mailOptions);
       console.log('Email sent:', info.messageId);
@@ -43,64 +82,66 @@ class EmailService {
       return { success: false, error: error.message };
     }
   }
-  
+
   // Enviar confirmación de pedido
-  async sendOrderConfirmation(order, customer) {
-    const deliveryMethod = order.deliveryMethod || 'pickup';
+  async sendOrderConfirmation(order, customerArg) {
+    const business = await this.getBusinessInfo();
+    const customer = customerArg || order.customer || {};
     const paymentMethod = order.paymentMethod || 'transfer';
-    
-    // Formatear los productos en el pedido
-    const items = order.items.map(item => ({
-      name: item.name,
-      quantity: item.quantity,
-      price: item.price.toFixed(2),
-      subtotal: (item.price * item.quantity).toFixed(2),
-      options: item.options || null
-    }));
-    
-    // Formatear las fechas
-    const orderDate = new Date(order.createdAt).toLocaleDateString('es-AR', {
+    const rawItems = order.products || order.items || [];
+
+    const items = rawItems.map(item => {
+      const price = Number(item.price || 0);
+      const quantity = Number(item.quantity || 0);
+      return {
+        name: item.name,
+        quantity,
+        price: price.toFixed(2),
+        subtotal: (price * quantity).toFixed(2),
+        options: item.options || null
+      };
+    });
+
+    const computedSubtotal = rawItems.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
+    const totalAmount = Number(order.totalAmount ?? order.total ?? computedSubtotal);
+
+    const orderDate = new Date(order.createdAt || Date.now()).toLocaleDateString('es-AR', {
       day: '2-digit', month: '2-digit', year: 'numeric'
     });
-    
-    // Fecha estimada de entrega (2 días después del pedido)
-    const deliveryDate = new Date(order.createdAt);
-    deliveryDate.setDate(deliveryDate.getDate() + 2);
-    const formattedDeliveryDate = deliveryDate.toLocaleDateString('es-AR', {
+
+    const targetDate = order.pickupDate ? new Date(order.pickupDate) : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    const formattedDeliveryDate = targetDate.toLocaleDateString('es-AR', {
       day: '2-digit', month: '2-digit', year: 'numeric'
     });
-    
-    // Configurar el contexto de la plantilla
+
     const context = {
-      customerName: customer.firstName,
-      orderNumber: order._id.toString().slice(-8).toUpperCase(),
+      customerName: customer.name || customer.username || customer.firstName || 'Cliente',
+      orderNumber: String(order._id).slice(-8).toUpperCase(),
       orderDate,
       orderStatus: this.getOrderStatusText(order.status),
       items,
-      subtotal: order.subtotal.toFixed(2),
-      deliveryFee: order.deliveryFee ? order.deliveryFee.toFixed(2) : null,
-      discountAmount: order.discountAmount ? order.discountAmount.toFixed(2) : null,
-      total: order.total.toFixed(2),
-      delivery: deliveryMethod === 'delivery',
-      deliveryAddress: order.shippingAddress?.street,
-      deliveryCity: order.shippingAddress?.city,
-      deliveryZipCode: order.shippingAddress?.zipCode,
-      deliveryInstructions: order.shippingAddress?.instructions || 'Sin instrucciones adicionales',
+      subtotal: computedSubtotal.toFixed(2),
+      deliveryFee: order.deliveryFee ? Number(order.deliveryFee).toFixed(2) : null,
+      discountAmount: order.discountAmount ? Number(order.discountAmount).toFixed(2) : null,
+      total: totalAmount.toFixed(2),
+      delivery: true,
+      deliveryAddress: customer.address || order.shippingAddress?.street || null,
+      deliveryCity: order.shippingAddress?.city || null,
+      deliveryZipCode: order.shippingAddress?.zipCode || null,
+      deliveryInstructions: order.notes || order.shippingAddress?.instructions || 'Sin instrucciones adicionales',
       deliveryDate: formattedDeliveryDate,
-      pickupAddress: 'Calle Ejemplo 123, Mar del Plata',
-      pickupHours: '10:00 - 19:00 hs',
-      pickupDate: formattedDeliveryDate,
+      deliveryTime: order.deliveryTime || null,
       paymentMethod: this.getPaymentMethodText(paymentMethod),
-      transferInstructions: paymentMethod === 'transfer',
-      bankAccountName: 'Madame Pastel S.R.L.',
-      bankAccountCBU: '0000000000000000000000',
-      bankAccountAlias: 'MADAME.PASTEL.MDP',
-      bankName: 'Banco Nación',
-      whatsappNumber: '+54 9 223 123 4567',
-      orderTrackingLink: `https://madamepastel.com/pedidos/${order._id}`,
+      transferInstructions: paymentMethod === 'transfer' && Boolean(business.bankAccountDetails || business.bankAccountCBU || business.bankAccountAlias),
+      bankAccountDetails: business.bankAccountDetails,
+      bankAccountName: business.bankAccountName,
+      bankAccountCBU: business.bankAccountCBU,
+      bankAccountAlias: business.bankAccountAlias,
+      bankName: business.bankName,
+      whatsappNumber: business.whatsappNumber,
+      orderTrackingLink: business.baseUrl ? `${business.baseUrl}/checkout/success?external_reference=${order._id}` : null
     };
-    
-    // Enviar el correo
+
     return this.sendEmail({
       to: customer.email,
       subject: '¡Tu pedido ha sido confirmado! - Madame Pastel',
@@ -108,21 +149,24 @@ class EmailService {
       context
     });
   }
-  
+
   // Enviar notificación de cambio de estado del pedido
-  async sendOrderStatusUpdate(order, customer) {
+  async sendOrderStatusUpdate(order, customerArg) {
+    const business = await this.getBusinessInfo();
+    const customer = customerArg || order.customer || {};
     const statusText = this.getOrderStatusText(order.status);
     const statusDescription = this.getOrderStatusDescription(order.status);
-    
+
     const context = {
-      customerName: customer.firstName,
-      orderNumber: order._id.toString().slice(-8).toUpperCase(),
+      customerName: customer.name || customer.username || customer.firstName || 'Cliente',
+      orderNumber: String(order._id).slice(-8).toUpperCase(),
       orderStatus: statusText,
       statusDescription,
-      orderDate: new Date(order.createdAt).toLocaleDateString('es-AR'),
-      orderTrackingLink: `https://madamepastel.com/pedidos/${order._id}`,
+      orderDate: new Date(order.createdAt || Date.now()).toLocaleDateString('es-AR'),
+      whatsappNumber: business.whatsappNumber,
+      orderTrackingLink: business.baseUrl ? `${business.baseUrl}/checkout/success?external_reference=${order._id}` : null
     };
-    
+
     return this.sendEmail({
       to: customer.email,
       subject: `Tu pedido ha sido ${statusText.toLowerCase()} - Madame Pastel`,
@@ -130,38 +174,37 @@ class EmailService {
       context
     });
   }
-  
+
   // Enviar notificación de promoción
   async sendPromotionNotification(promotion, customer) {
-    // Calcular las fechas formateadas
-    const startDate = new Date(promotion.promotionStartDate).toLocaleDateString('es-AR', {
-      day: '2-digit', month: '2-digit'
-    });
-    
-    const endDate = new Date(promotion.promotionEndDate).toLocaleDateString('es-AR', {
-      day: '2-digit', month: '2-digit'
-    });
-    
-    // Formatear los productos
-    const products = promotion.products.map(product => ({
+    const business = await this.getBusinessInfo();
+    const startDate = promotion.promotionStartDate
+      ? new Date(promotion.promotionStartDate).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })
+      : null;
+
+    const endDate = promotion.promotionEndDate
+      ? new Date(promotion.promotionEndDate).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })
+      : null;
+
+    const products = (promotion.products || []).map(product => ({
       name: product.name,
       image: product.image,
-      originalPrice: product.price.toFixed(2),
-      discountedPrice: (product.price * (1 - promotion.discountPercentage / 100)).toFixed(2)
+      originalPrice: Number(product.price || 0).toFixed(2),
+      discountedPrice: (Number(product.price || 0) * (1 - Number(promotion.discountPercentage || 0) / 100)).toFixed(2)
     }));
-    
+
     const context = {
-      customerName: customer.firstName || 'Estimado/a',
+      customerName: customer.name || customer.username || customer.firstName || 'Estimado/a',
       promotionName: promotion.promotionName || 'Ofertas Especiales',
-      promotionDescription: promotion.promotionDescription || 'Aprovecha estas increíbles ofertas por tiempo limitado',
-      promotionImage: promotion.promotionImage || 'https://madamepastel.com/images/promotion.jpg',
+      promotionDescription: promotion.promotionDescription || 'Aprovechá estas ofertas por tiempo limitado',
+      promotionImage: promotion.promotionImage || null,
       discountPercentage: promotion.discountPercentage,
       startDate,
       endDate,
       products,
-      promotionLink: 'https://madamepastel.com/promociones'
+      promotionLink: business.baseUrl ? `${business.baseUrl}/promociones` : null
     };
-    
+
     return this.sendEmail({
       to: customer.email,
       subject: `${promotion.promotionName || 'Ofertas Especiales'} - Madame Pastel`,
@@ -169,24 +212,24 @@ class EmailService {
       context
     });
   }
-  
+
   // Enviar recordatorio de carrito abandonado
   async sendAbandonedCartReminder(cart, customer) {
-    // Formatear los productos en el carrito
-    const items = cart.items.map(item => ({
+    const business = await this.getBusinessInfo();
+    const items = (cart.items || []).map(item => ({
       name: item.product.name,
       image: item.product.image,
-      price: item.product.price.toFixed(2),
+      price: Number(item.product.price || 0).toFixed(2),
       quantity: item.quantity
     }));
-    
+
     const context = {
-      customerName: customer.firstName || 'Estimado/a',
+      customerName: customer.name || customer.username || customer.firstName || 'Estimado/a',
       items,
-      cartTotal: cart.total.toFixed(2),
-      cartLink: 'https://madamepastel.com/carrito'
+      cartTotal: Number(cart.total || 0).toFixed(2),
+      cartLink: business.baseUrl ? `${business.baseUrl}/carrito` : null
     };
-    
+
     return this.sendEmail({
       to: customer.email,
       subject: '¿Olvidaste algo en tu carrito? - Madame Pastel',
@@ -194,14 +237,15 @@ class EmailService {
       context
     });
   }
-  
+
   // Enviar bienvenida al cliente
   async sendWelcome(customer) {
+    const business = await this.getBusinessInfo();
     const context = {
-      customerName: customer.firstName || 'Estimado/a',
-      loginLink: 'https://madamepastel.com/login'
+      customerName: customer.name || customer.username || customer.firstName || 'Estimado/a',
+      loginLink: business.baseUrl ? `${business.baseUrl}/login` : null
     };
-    
+
     return this.sendEmail({
       to: customer.email,
       subject: '¡Bienvenido/a a Madame Pastel!',
@@ -209,47 +253,45 @@ class EmailService {
       context
     });
   }
-  
+
   // Obtener texto de estado del pedido
   getOrderStatusText(status) {
     const statusMap = {
-      'pending': 'Pendiente',
-      'confirmed': 'Confirmado',
-      'preparing': 'En preparación',
-      'ready': 'Listo para retirar',
-      'shipped': 'En camino',
-      'delivered': 'Entregado',
-      'cancelled': 'Cancelado'
+      pending: 'Pendiente',
+      confirmed: 'Confirmado',
+      preparing: 'En preparación',
+      ready: 'Listo para enviar',
+      delivered: 'Entregado',
+      cancelled: 'Cancelado'
     };
-    
+
     return statusMap[status] || 'Procesando';
   }
-  
+
   // Obtener descripción de estado del pedido
   getOrderStatusDescription(status) {
     const descriptionMap = {
-      'pending': 'Tu pedido está pendiente de confirmación.',
-      'confirmed': 'Hemos confirmado tu pedido y pronto comenzaremos a prepararlo.',
-      'preparing': 'Tu pedido está siendo preparado con todo el cariño y detalle que caracteriza a Madame Pastel.',
-      'ready': 'Tu pedido está listo para ser retirado en nuestra tienda.',
-      'shipped': 'Tu pedido está en camino a la dirección indicada.',
-      'delivered': 'Tu pedido ha sido entregado con éxito.',
-      'cancelled': 'Tu pedido ha sido cancelado.'
+      pending: 'Tu pedido está pendiente de confirmación.',
+      confirmed: 'Hemos confirmado tu pedido y pronto comenzaremos a prepararlo.',
+      preparing: 'Tu pedido está siendo preparado con todo el cariño y detalle que caracteriza a Madame Pastel.',
+      ready: 'Tu pedido está listo para ser enviado a la dirección indicada.',
+      delivered: 'Tu pedido ha sido entregado con éxito.',
+      cancelled: 'Tu pedido ha sido cancelado.'
     };
-    
+
     return descriptionMap[status] || 'Tu pedido está siendo procesado.';
   }
-  
+
   // Obtener texto de método de pago
   getPaymentMethodText(method) {
     const methodMap = {
-      'card': 'Tarjeta de crédito/débito',
-      'transfer': 'Transferencia bancaria',
-      'mercadopago': 'Mercado Pago',
-      'cash': 'Efectivo al retirar',
-      'cashOnDelivery': 'Efectivo contra entrega'
+      card: 'Tarjeta de crédito/débito',
+      transfer: 'Transferencia bancaria',
+      mercadopago: 'Mercado Pago',
+      cash: 'Efectivo',
+      cashOnDelivery: 'Efectivo contra entrega'
     };
-    
+
     return methodMap[method] || 'Método de pago no especificado';
   }
 }

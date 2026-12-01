@@ -63,8 +63,25 @@ const OrderSchema = new mongoose.Schema({
     type: Date,
     required: true
   },
+  deliveryTime: {
+    type: String,
+    default: undefined
+  },
   notes: {
     type: String
+  },
+  orderTokenHash: {
+    type: String,
+    select: false,
+    default: undefined
+  },
+  expiresAt: {
+    type: Date,
+    default: undefined
+  },
+  stockReleased: {
+    type: Boolean,
+    default: false
   }
 }, { timestamps: true });
 

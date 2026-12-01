@@ -14,6 +14,8 @@ import {
 } from 'chart.js';
 import { Line, Bar } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
+import { API_URL } from '../../../utils/constants';
+import { getAdminAuthConfig } from '../../../utils/adminAuth';
 
 // Registrar los componentes de ChartJS necesarios
 ChartJS.register(
@@ -50,34 +52,36 @@ const SalesReportComponent = ({ dateRange }) => {
   const fetchSalesData = async () => {
     setLoading(true);
     try {
-      const response = await axios.get(`/api/orders/sales-statistics`, {
-        params: {
-          fromDate: dateRange.from,
-          toDate: dateRange.to,
-          groupBy: viewType
-        }
-      });
-      
-      setSalesData({
-        ...salesData,
-        [viewType]: response.data.salesData
-      });
-      
-      // Calcular totales
-      const totalSales = response.data.salesData.reduce(
-        (sum, item) => sum + item.amount, 0
+      const response = await axios.get(
+        `${API_URL}/orders/reports/sales-stats`,
+        getAdminAuthConfig({
+          dateFrom: dateRange.from,
+          dateTo: dateRange.to,
+          period: viewType
+        })
       );
-      
-      const totalOrders = response.data.salesData.reduce(
-        (sum, item) => sum + item.orderCount, 0
-      );
-      
+
+      const rawRows = Array.isArray(response.data) ? response.data : (response.data?.salesData || []);
+      const normalized = rawRows.map(item => ({
+        period: item.period,
+        amount: item.totalSales ?? item.amount ?? 0,
+        orderCount: item.count ?? item.orderCount ?? 0
+      }));
+
+      setSalesData(prev => ({
+        ...prev,
+        [viewType]: normalized
+      }));
+
+      const totalSales = normalized.reduce((sum, item) => sum + item.amount, 0);
+      const totalOrders = normalized.reduce((sum, item) => sum + item.orderCount, 0);
+
       setTotals({
         totalSales,
         totalOrders,
         averageOrder: totalOrders > 0 ? totalSales / totalOrders : 0
       });
-      
+
       setLoading(false);
     } catch (error) {
       toast.error('Error al cargar los datos de ventas');

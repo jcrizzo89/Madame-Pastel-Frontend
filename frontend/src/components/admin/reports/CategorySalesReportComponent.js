@@ -12,6 +12,8 @@ import {
 } from 'chart.js';
 import { Pie, Bar } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
+import { API_URL } from '../../../utils/constants';
+import { getAdminAuthConfig } from '../../../utils/adminAuth';
 
 // Registrar los componentes de ChartJS necesarios
 ChartJS.register(
@@ -37,15 +39,22 @@ const CategorySalesReportComponent = ({ dateRange }) => {
   const fetchCategorySales = async () => {
     setLoading(true);
     try {
-      const response = await axios.get(`/api/orders/sales-by-category`, {
-        params: {
-          fromDate: dateRange.from,
-          toDate: dateRange.to,
+      const response = await axios.get(
+        `${API_URL}/orders/reports/sales-by-category`,
+        getAdminAuthConfig({
+          dateFrom: dateRange.from,
+          dateTo: dateRange.to,
           sortBy
-        }
-      });
-      
-      setCategorySales(response.data.categories);
+        })
+      );
+
+      const rawCategories = Array.isArray(response.data) ? response.data : (response.data?.categories || []);
+      const normalized = rawCategories.map(cat => ({
+        ...cat,
+        name: cat.category || cat.name || 'Sin categoría'
+      }));
+
+      setCategorySales(normalized);
       setLoading(false);
     } catch (error) {
       toast.error('Error al cargar las ventas por categoría');

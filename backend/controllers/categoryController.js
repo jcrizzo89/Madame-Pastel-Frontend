@@ -116,7 +116,7 @@ exports.deleteCategory = async (req, res) => {
       });
     }
 
-    await category.remove();
+    await category.deleteOne();
     res.json({ message: 'Categoría eliminada' });
   } catch (error) {
     console.error('Error al eliminar categoría:', error);

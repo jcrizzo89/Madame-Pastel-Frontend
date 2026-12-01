@@ -134,7 +134,7 @@ exports.deleteConfig = async (req, res) => {
       return res.status(400).json({ message: 'No se puede eliminar la configuración predeterminada' });
     }
     
-    await config.remove();
+    await config.deleteOne();
     res.json({ message: 'Configuración eliminada' });
   } catch (error) {
     console.error('Error al eliminar configuración:', error);

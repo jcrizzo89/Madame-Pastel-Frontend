@@ -20,7 +20,10 @@ const mapCatalogProduct = (item) => ({
   inStock: item.stock > 0 || item.madeToOrder,
   madeToOrder: item.madeToOrder,
   customCakeSizeId: item.customCakeSizeId,
+  stock: item.stock,
   isPromotion: item.isPromotion,
+  seasonalPromotion: item.seasonalPromotion,
+  isPromotionActive: item.isPromotionActive,
   discountPercentage: item.discountPercentage
 });
 

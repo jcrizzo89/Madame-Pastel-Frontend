@@ -1,6 +1,7 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const mongoose = require('mongoose');
+const { ORDER_STATUSES, PAYMENT_STATUSES } = require('../services/orderDomain');
 
 /**
  * Obtiene un resumen para el dashboard con estadísticas principales
@@ -30,8 +31,8 @@ exports.getDashboardSummary = async (req, res) => {
       {
         $match: {
           createdAt: { $gte: currentMonth, $lt: nextMonth },
-          status: { $nin: ["cancelled"] },
-          paymentStatus: "paid"
+          status: { $nin: [ORDER_STATUSES.CANCELLED] },
+          paymentStatus: PAYMENT_STATUSES.COMPLETED
         }
       },
       {
@@ -48,8 +49,8 @@ exports.getDashboardSummary = async (req, res) => {
       {
         $match: {
           createdAt: { $gte: lastMonth, $lt: currentMonth },
-          status: { $nin: ["cancelled"] },
-          paymentStatus: "paid"
+          status: { $nin: [ORDER_STATUSES.CANCELLED] },
+          paymentStatus: PAYMENT_STATUSES.COMPLETED
         }
       },
       {
@@ -66,7 +67,8 @@ exports.getDashboardSummary = async (req, res) => {
       {
         $match: {
           createdAt: { $gte: today, $lt: tomorrow },
-          status: { $nin: ["cancelled"] }
+          status: { $nin: [ORDER_STATUSES.CANCELLED] },
+          paymentStatus: PAYMENT_STATUSES.COMPLETED
         }
       },
       {
@@ -83,8 +85,8 @@ exports.getDashboardSummary = async (req, res) => {
       {
         $match: {
           createdAt: { $gte: currentMonth, $lt: nextMonth },
-          status: { $nin: ["cancelled"] },
-          paymentStatus: "paid"
+          status: { $nin: [ORDER_STATUSES.CANCELLED] },
+          paymentStatus: PAYMENT_STATUSES.COMPLETED
         }
       },
       { $unwind: "$products" },
@@ -103,7 +105,7 @@ exports.getDashboardSummary = async (req, res) => {
 
     // Pedidos pendientes
     const pendingOrders = await Order.countDocuments({
-      status: { $in: ["pending", "processing"] }
+      status: { $in: [ORDER_STATUSES.PENDING, ORDER_STATUSES.CONFIRMED, ORDER_STATUSES.PREPARING] }
     });
 
     // Productos con stock bajo
@@ -156,7 +158,7 @@ exports.getRecentActivity = async (req, res) => {
     const recentOrders = await Order.find()
       .sort({ createdAt: -1 })
       .limit(5)
-      .select('_id customerName totalAmount createdAt status paymentStatus')
+      .select('_id customer totalAmount createdAt status paymentStatus')
       .lean();
 
     // Obtener productos con stock bajo recientemente actualizados
@@ -171,8 +173,8 @@ exports.getRecentActivity = async (req, res) => {
       ...recentOrders.map(order => ({
         type: 'order',
         id: order._id,
-        title: 'Nuevo pedido recibido',
-        subtitle: `Pedido #${order._id.toString().substring(0, 6)} - $${order.totalAmount.toFixed(2)}`,
+        title: order.customer?.name ? `Nuevo pedido de ${order.customer.name}` : 'Nuevo pedido recibido',
+        subtitle: `Pedido #${order._id.toString().substring(0, 6)} - $${Number(order.totalAmount || 0).toFixed(2)}`,
         time: order.createdAt,
         status: order.status,
         paymentStatus: order.paymentStatus
@@ -209,8 +211,8 @@ exports.getSalesTrends = async (req, res) => {
       {
         $match: {
           createdAt: { $gte: sixMonthsAgo },
-          status: { $nin: ["cancelled"] },
-          paymentStatus: "paid"
+          status: { $nin: [ORDER_STATUSES.CANCELLED] },
+          paymentStatus: PAYMENT_STATUSES.COMPLETED
         }
       },
       {
@@ -286,14 +288,28 @@ exports.getCurrentCategorySales = async (req, res) => {
       {
         $match: {
           createdAt: { $gte: currentMonth, $lt: nextMonth },
-          status: { $nin: ["cancelled"] },
-          paymentStatus: "paid"
+          status: { $nin: [ORDER_STATUSES.CANCELLED] },
+          paymentStatus: PAYMENT_STATUSES.COMPLETED
         }
       },
       { $unwind: "$products" },
       {
+        $lookup: {
+          from: 'products',
+          localField: 'products.productId',
+          foreignField: '_id',
+          as: 'productDoc'
+        }
+      },
+      {
+        $unwind: {
+          path: '$productDoc',
+          preserveNullAndEmptyArrays: true
+        }
+      },
+      {
         $group: {
-          _id: "$products.category",
+          _id: { $ifNull: ['$productDoc.category', 'Sin categoría'] },
           totalQuantity: { $sum: "$products.quantity" },
           totalRevenue: { $sum: { $multiply: ["$products.price", "$products.quantity"] } }
         }

@@ -1,9 +1,85 @@
+const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const Inventory = require('../models/Inventory');
 const { clearCache } = require('../middleware/cacheMiddleware');
+const { sendServerError } = require('../utils/httpErrors');
+
+const ALLOWED_PRODUCT_FIELDS = [
+  'name',
+  'description',
+  'price',
+  'image',
+  'category',
+  'stock',
+  'madeToOrder',
+  'customCakeSizeId',
+  'illustrativeImage',
+  'seedKey',
+  'isPromotion',
+  'discountPercentage',
+  'seasonalPromotion',
+  'promotionStartDate',
+  'promotionEndDate',
+  'promotionName',
+  'promotionDescription',
+  'featured',
+  'ingredients',
+  'allergens',
+  'preparationTime'
+];
 
 const invalidateProductCache = () => {
   clearCache(['/api/products']);
+};
+
+const parseProductPayload = (body) => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { error: 'Cuerpo de solicitud inválido' };
+  }
+
+  const disallowed = Object.keys(body).filter(key => !ALLOWED_PRODUCT_FIELDS.includes(key));
+  if (disallowed.length > 0) {
+    return { error: `Campos no permitidos: ${disallowed.join(', ')}` };
+  }
+
+  const data = {};
+  for (const field of ALLOWED_PRODUCT_FIELDS) {
+    if (body[field] !== undefined) data[field] = body[field];
+  }
+
+  if (data.price !== undefined) {
+    const price = Number(data.price);
+    if (data.price === '' || data.price === null || typeof data.price === 'boolean' || !Number.isFinite(price) || price < 0) {
+      return { error: 'El precio debe ser un número mayor o igual a cero' };
+    }
+    data.price = price;
+  }
+
+  if (data.stock !== undefined) {
+    const stock = Number(data.stock);
+    if (data.stock === '' || data.stock === null || typeof data.stock === 'boolean' || !Number.isFinite(stock) || stock < 0) {
+      return { error: 'El stock debe ser un número mayor o igual a cero' };
+    }
+    data.stock = stock;
+  }
+
+  if (data.discountPercentage !== undefined) {
+    const discount = Number(data.discountPercentage);
+    if (!Number.isFinite(discount) || discount < 0 || discount > 100) {
+      return { error: 'El porcentaje de descuento debe estar entre 0 y 100' };
+    }
+    data.discountPercentage = discount;
+  }
+
+  if (data.preparationTime !== undefined) {
+    const prep = Number(data.preparationTime);
+    if (!Number.isFinite(prep) || prep < 0) {
+      return { error: 'El tiempo de preparación debe ser un número mayor o igual a cero' };
+    }
+    data.preparationTime = prep;
+  }
+
+  return { data };
 };
 
 // Obtener todos los productos
@@ -12,7 +88,7 @@ exports.getProducts = async (req, res) => {
     const products = await Product.find();
     res.status(200).json(products);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener los productos', error: error.message });
+    sendServerError(res, error, 'Error al obtener los productos');
   }
 };
 
@@ -25,105 +101,115 @@ exports.getProductById = async (req, res) => {
     }
     res.status(200).json(product);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener el producto', error: error.message });
+    sendServerError(res, error, 'Error al obtener el producto');
   }
 };
 
 // Crear un nuevo producto
 exports.createProduct = async (req, res) => {
   try {
-    const newProduct = new Product(req.body);
+    const { data, error: validationError } = parseProductPayload(req.body);
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
+    }
+
+    const newProduct = new Product(data);
     const savedProduct = await newProduct.save();
-    
-    // Crear automáticamente un registro de inventario para el nuevo producto
+
     if (savedProduct) {
-      const initialStock = savedProduct.stock || 0;
-      const inventoryData = {
-        product: savedProduct._id,
-        initialStock: initialStock,
-        currentStock: initialStock,
-        reorderLevel: 5, // Valor predeterminado
-        notes: `Inventario inicial creado automáticamente para el producto ${savedProduct.name}`
-      };
-      
-      // Crear o actualizar el registro de inventario
+      const initialStock = savedProduct.stock ?? 0;
       const existingInventory = await Inventory.findOne({ product: savedProduct._id });
-      
+
       if (existingInventory) {
-        // Si ya existe un registro de inventario, actualizarlo
         existingInventory.initialStock = initialStock;
         existingInventory.currentStock = initialStock;
         await existingInventory.save();
       } else {
-        // Si no existe, crear uno nuevo
-        await new Inventory(inventoryData).save();
+        await new Inventory({
+          product: savedProduct._id,
+          initialStock,
+          currentStock: initialStock,
+          reorderLevel: 5,
+          notes: `Inventario inicial creado automáticamente para el producto ${savedProduct.name}`
+        }).save();
       }
     }
-    
+
     invalidateProductCache();
     res.status(201).json(savedProduct);
   } catch (error) {
-    res.status(500).json({ message: 'Error al crear el producto', error: error.message });
+    sendServerError(res, error, 'Error al crear el producto');
   }
 };
 
 // Actualizar un producto existente
 exports.updateProduct = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Identificador inválido' });
+    }
+
+    const { data, error: validationError } = parseProductPayload(req.body);
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
+    }
+
     const updatedProduct = await Product.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      data,
       { new: true, runValidators: true }
     );
-    
+
     if (!updatedProduct) {
       return res.status(404).json({ message: 'Producto no encontrado' });
     }
-    
-    // Si el stock ha sido actualizado, sincronizar con el inventario
-    if (req.body.stock !== undefined) {
-      // Buscar el registro de inventario
+
+    if (data.stock !== undefined) {
       let inventory = await Inventory.findOne({ product: updatedProduct._id });
-      
+
       if (inventory) {
-        // Actualizar inventario existente
-        inventory.currentStock = req.body.stock;
+        // Sincronizar stock actual conservando la producción pendiente existente.
+        const preservedPending = Number(inventory.pendingProduction || 0);
+        inventory.currentStock = updatedProduct.stock;
+        inventory.pendingProduction = preservedPending;
         await inventory.save();
       } else {
-        // Crear nuevo registro de inventario si no existe
         inventory = new Inventory({
           product: updatedProduct._id,
-          initialStock: req.body.stock,
-          currentStock: req.body.stock,
+          initialStock: updatedProduct.stock,
+          currentStock: updatedProduct.stock,
+          pendingProduction: 0,
           reorderLevel: 5,
           notes: `Inventario creado automáticamente al actualizar el producto ${updatedProduct.name}`
         });
         await inventory.save();
       }
     }
-    
+
     invalidateProductCache();
     res.status(200).json(updatedProduct);
   } catch (error) {
-    res.status(500).json({ message: 'Error al actualizar el producto', error: error.message });
+    sendServerError(res, error, 'Error al actualizar el producto');
   }
 };
 
 // Eliminar un producto
 exports.deleteProduct = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Identificador inválido' });
+    }
     const product = await Product.findByIdAndDelete(req.params.id);
     if (!product) {
       return res.status(404).json({ message: 'Producto no encontrado' });
     }
-    
-    // Eliminar también el registro de inventario asociado
+
     await Inventory.findOneAndDelete({ product: req.params.id });
-    
+
     invalidateProductCache();
     res.status(200).json({ message: 'Producto eliminado correctamente' });
   } catch (error) {
-    res.status(500).json({ message: 'Error al eliminar el producto', error: error.message });
+    sendServerError(res, error, 'Error al eliminar el producto');
   }
 };
 
@@ -133,29 +219,30 @@ exports.getProductsByCategory = async (req, res) => {
     const products = await Product.find({ category: req.params.category });
     res.status(200).json(products);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener los productos por categoría', error: error.message });
+    sendServerError(res, error, 'Error al obtener los productos por categoría');
   }
 };
 
 // Obtener productos en promoción
 exports.getPromotions = async (req, res) => {
   try {
-    // Obtener productos que son promociones regulares O promociones estacionales
     const promotions = await Product.find({
       $or: [
         { isPromotion: true },
         { seasonalPromotion: true }
       ]
     });
-    
-    // Verificar que haya promociones
-    if (!promotions || promotions.length === 0) {
-      return res.status(200).json([]);
-    }
-    
-    res.status(200).json(promotions);
+
+    const now = new Date();
+    const active = (promotions || []).filter(product => {
+      if (product.isPromotion) return true;
+      if (!product.promotionStartDate || !product.promotionEndDate) return false;
+      return now >= new Date(product.promotionStartDate) && now <= new Date(product.promotionEndDate);
+    });
+
+    res.status(200).json(active);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener las promociones', error: error.message });
+    sendServerError(res, error, 'Error al obtener las promociones');
   }
 };
 
@@ -165,6 +252,6 @@ exports.getFeaturedProducts = async (req, res) => {
     const featuredProducts = await Product.find({ featured: true });
     res.status(200).json(featuredProducts);
   } catch (error) {
-    res.status(500).json({ message: 'Error al obtener los productos destacados', error: error.message });
+    sendServerError(res, error, 'Error al obtener los productos destacados');
   }
 };

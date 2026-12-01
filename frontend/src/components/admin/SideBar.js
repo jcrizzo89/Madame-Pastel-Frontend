@@ -15,10 +15,11 @@ import {
 } from 'react-icons/fa';
 import '../../styles/admin/SideBar.css';
 import { canAccessAdminPath } from '../../utils/adminAccess';
+import { getStoredAdminUser } from '../../utils/adminAuth';
 
 const SideBar = () => {
   const location = useLocation();
-  const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}');
+  const { user: adminUser } = getStoredAdminUser();
 
   // Función para verificar si el enlace está activo
   const isActive = (path) => {

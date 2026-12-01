@@ -11,6 +11,8 @@ import {
 } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
+import { API_URL } from '../../../utils/constants';
+import { getAdminAuthConfig } from '../../../utils/adminAuth';
 
 // Registrar los componentes de ChartJS necesarios
 ChartJS.register(
@@ -35,16 +37,29 @@ const TopProductsReportComponent = ({ dateRange }) => {
   const fetchTopProducts = async () => {
     setLoading(true);
     try {
-      const response = await axios.get(`/api/orders/most-sold-products`, {
-        params: {
-          fromDate: dateRange.from,
-          toDate: dateRange.to,
+      const response = await axios.get(
+        `${API_URL}/orders/reports/most-sold`,
+        getAdminAuthConfig({
+          dateFrom: dateRange.from,
+          dateTo: dateRange.to,
           sortBy: metrics,
           limit
-        }
+        })
+      );
+
+      const rawProducts = Array.isArray(response.data) ? response.data : (response.data?.products || []);
+      const normalized = rawProducts.map(product => {
+        const quantity = product.totalSold ?? product.quantity ?? 0;
+        const revenue = product.totalRevenue ?? product.revenue ?? 0;
+        return {
+          ...product,
+          quantity,
+          revenue,
+          price: product.price ?? (quantity > 0 ? revenue / quantity : 0)
+        };
       });
-      
-      setTopProducts(response.data.products);
+
+      setTopProducts(normalized);
       setLoading(false);
     } catch (error) {
       toast.error('Error al cargar los productos más vendidos');

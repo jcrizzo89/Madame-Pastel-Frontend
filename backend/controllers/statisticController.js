@@ -1,6 +1,9 @@
+const mongoose = require('mongoose');
 const Statistic = require('../models/Statistic');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
+
+const ALLOWED_PAGES = ['home', 'products', 'cart', 'checkout', 'contact', 'promotions'];
 
 // Obtener todas las estadísticas
 exports.getStatistics = async (req, res) => {
@@ -25,29 +28,23 @@ exports.getStatistics = async (req, res) => {
 // Registrar visita a página
 exports.recordPageVisit = async (req, res) => {
   try {
-    const { page } = req.body;
-    
-    if (!page) {
-      return res.status(400).json({ message: 'Se requiere el nombre de la página' });
+    const { page } = req.body || {};
+
+    if (typeof page !== 'string' || !ALLOWED_PAGES.includes(page)) {
+      return res.status(400).json({ message: 'Página inválida' });
     }
-    
+
     let stats = await Statistic.findOne();
-    
+
     // Si no hay estadísticas, crear un documento inicial
     if (!stats) {
       stats = new Statistic();
     }
-    
-    // Incrementar el contador correspondiente
-    if (stats.pageVisits[page] !== undefined) {
-      stats.pageVisits[page] += 1;
-    } else {
-      stats.pageVisits.other += 1;
-    }
-    
+
+    stats.pageVisits[page] = Number(stats.pageVisits[page] || 0) + 1;
     stats.lastUpdated = Date.now();
     await stats.save();
-    
+
     res.status(200).json({ success: true });
   } catch (error) {
     console.error('Error al registrar visita:', error);
@@ -58,24 +55,24 @@ exports.recordPageVisit = async (req, res) => {
 // Registrar vista de producto
 exports.recordProductView = async (req, res) => {
   try {
-    const { productId } = req.body;
-    
-    if (!productId) {
-      return res.status(400).json({ message: 'Se requiere el ID del producto' });
+    const { productId } = req.body || {};
+
+    if (!productId || !mongoose.isValidObjectId(productId)) {
+      return res.status(400).json({ message: 'Se requiere un ID de producto válido' });
     }
-    
+
     let stats = await Statistic.findOne();
-    
+
     // Si no hay estadísticas, crear un documento inicial
     if (!stats) {
       stats = new Statistic();
     }
-    
+
     // Buscar si ya existe una entrada para este producto
     const productViewIndex = stats.productViews.findIndex(
-      item => item.productId.toString() === productId
+      item => String(item.productId) === String(productId)
     );
-    
+
     if (productViewIndex > -1) {
       // Incrementar contador si ya existe
       stats.productViews[productViewIndex].count += 1;
@@ -86,10 +83,10 @@ exports.recordProductView = async (req, res) => {
         count: 1
       });
     }
-    
+
     stats.lastUpdated = Date.now();
     await stats.save();
-    
+
     res.status(200).json({ success: true });
   } catch (error) {
     console.error('Error al registrar vista de producto:', error);
@@ -100,36 +97,37 @@ exports.recordProductView = async (req, res) => {
 // Registrar compra de producto (llamado después de una venta exitosa)
 exports.recordPurchase = async (req, res) => {
   try {
-    const { orderId } = req.body;
-    
-    if (!orderId) {
-      return res.status(400).json({ message: 'Se requiere el ID de la orden' });
+    const { orderId } = req.body || {};
+
+    if (!orderId || !mongoose.isValidObjectId(orderId)) {
+      return res.status(400).json({ message: 'Se requiere un ID de orden válido' });
     }
-    
+
     // Obtener detalles de la orden
-    const order = await Order.findById(orderId).populate('items.product');
+    const order = await Order.findById(orderId);
     if (!order) {
       return res.status(404).json({ message: 'Orden no encontrada' });
     }
-    
+
     let stats = await Statistic.findOne();
-    
+
     // Si no hay estadísticas, crear un documento inicial
     if (!stats) {
       stats = new Statistic();
     }
-    
+
     // Registrar cada producto comprado
-    for (const item of order.items) {
-      const productId = item.product._id.toString();
-      const quantity = item.quantity;
-      const revenue = item.price * quantity;
-      
+    for (const item of order.products || []) {
+      const productId = item.productId ? String(item.productId) : null;
+      if (!productId) continue;
+      const quantity = Number(item.quantity || 0);
+      const revenue = Number(item.price || 0) * quantity;
+
       // Buscar si ya existe una entrada para este producto
       const productPurchaseIndex = stats.productPurchases.findIndex(
-        p => p.productId.toString() === productId
+        p => String(p.productId) === productId
       );
-      
+
       if (productPurchaseIndex > -1) {
         // Incrementar contador si ya existe
         stats.productPurchases[productPurchaseIndex].count += quantity;
@@ -143,31 +141,32 @@ exports.recordPurchase = async (req, res) => {
         });
       }
     }
-    
+
     // Actualizar ventas diarias
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    
+
     const dailySaleIndex = stats.dailySales.findIndex(
       sale => new Date(sale.date).setHours(0, 0, 0, 0) === today.getTime()
     );
-    
+    const orderTotal = Number(order.totalAmount || 0);
+
     if (dailySaleIndex > -1) {
       // Actualizar registro para hoy
       stats.dailySales[dailySaleIndex].count += 1;
-      stats.dailySales[dailySaleIndex].revenue += order.total;
+      stats.dailySales[dailySaleIndex].revenue += orderTotal;
     } else {
       // Crear nuevo registro para hoy
       stats.dailySales.push({
         date: today,
         count: 1,
-        revenue: order.total
+        revenue: orderTotal
       });
     }
-    
+
     stats.lastUpdated = Date.now();
     await stats.save();
-    
+
     res.status(200).json({ success: true });
   } catch (error) {
     console.error('Error al registrar compra:', error);

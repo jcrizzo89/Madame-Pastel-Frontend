@@ -10,6 +10,9 @@ const initialState = {
 // Crear el contexto
 const CartContext = createContext();
 
+const clampToStock = (quantity, stock) =>
+  Number.isFinite(stock) ? Math.min(quantity, Math.max(stock, 1)) : quantity;
+
 // Definir acciones del reducer
 const cartReducer = (state, action) => {
   switch (action.type) {
@@ -19,26 +22,24 @@ const cartReducer = (state, action) => {
       );
       
       if (existingItemIndex > -1) {
-        // El producto ya existe en el carrito, actualizar cantidad
+        const existing = state.items[existingItemIndex];
+        const added = clampToStock(existing.quantity + action.payload.quantity, action.payload.stock ?? existing.stock) - existing.quantity;
         const updatedItems = [...state.items];
-        updatedItems[existingItemIndex] = {
-          ...updatedItems[existingItemIndex],
-          quantity: updatedItems[existingItemIndex].quantity + action.payload.quantity
-        };
+        updatedItems[existingItemIndex] = { ...existing, quantity: existing.quantity + added };
         
         return {
           ...state,
           items: updatedItems,
-          totalItems: state.totalItems + action.payload.quantity,
-          totalAmount: state.totalAmount + (action.payload.price * action.payload.quantity)
+          totalItems: state.totalItems + added,
+          totalAmount: state.totalAmount + (action.payload.price * added)
         };
       } else {
-        // Añadir nuevo producto al carrito
+        const quantity = clampToStock(action.payload.quantity, action.payload.stock);
         return {
           ...state,
-          items: [...state.items, action.payload],
-          totalItems: state.totalItems + action.payload.quantity,
-          totalAmount: state.totalAmount + (action.payload.price * action.payload.quantity)
+          items: [...state.items, { ...action.payload, quantity }],
+          totalItems: state.totalItems + quantity,
+          totalAmount: state.totalAmount + (action.payload.price * quantity)
         };
       }
     }
@@ -72,10 +73,11 @@ const cartReducer = (state, action) => {
     }
       
     case 'UPDATE_QUANTITY': {
-      const { id, quantity } = action.payload;
+      const { id } = action.payload;
       const item = state.items.find(item => item.id === id);
       
       if (!item) return state;
+      const quantity = clampToStock(action.payload.quantity, item.stock);
       
       const quantityDifference = quantity - item.quantity;
       const amountDifference = item.price * quantityDifference;

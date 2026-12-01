@@ -14,6 +14,8 @@ import {
 } from 'chart.js';
 import { Line, Bar } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
+import { API_URL } from '../../../utils/constants';
+import { getAdminAuthConfig } from '../../../utils/adminAuth';
 
 // Registrar los componentes de ChartJS necesarios
 ChartJS.register(
@@ -72,38 +74,48 @@ const TrendsReportComponent = ({ dateRange }) => {
     };
   };
 
+  const normalizeSalesRows = (payload) => {
+    const rawRows = Array.isArray(payload) ? payload : (payload?.salesData || []);
+    return rawRows.map(item => ({
+      period: item.period,
+      amount: item.totalSales ?? item.amount ?? 0,
+      orderCount: item.count ?? item.orderCount ?? 0
+    }));
+  };
+
   const fetchTrendsData = async () => {
     setLoading(true);
     try {
       const previousPeriod = calculatePreviousPeriod();
-      
-      // Obtener datos para el período actual
-      const currentResponse = await axios.get(`/api/orders/sales-statistics`, {
-        params: {
-          fromDate: dateRange.from,
-          toDate: dateRange.to,
-          groupBy: timeframe
-        }
-      });
-      
-      // Obtener datos para el período anterior
-      const previousResponse = await axios.get(`/api/orders/sales-statistics`, {
-        params: {
-          fromDate: previousPeriod.from,
-          toDate: previousPeriod.to,
-          groupBy: timeframe
-        }
-      });
-      
-      // Guardar los datos brutos
+
+      const currentResponse = await axios.get(
+        `${API_URL}/orders/reports/sales-stats`,
+        getAdminAuthConfig({
+          dateFrom: dateRange.from,
+          dateTo: dateRange.to,
+          period: timeframe
+        })
+      );
+
+      const previousResponse = await axios.get(
+        `${API_URL}/orders/reports/sales-stats`,
+        getAdminAuthConfig({
+          dateFrom: previousPeriod.from,
+          dateTo: previousPeriod.to,
+          period: timeframe
+        })
+      );
+
+      const currentRows = normalizeSalesRows(currentResponse.data);
+      const previousRows = normalizeSalesRows(previousResponse.data);
+
       setTrendsData({
-        currentPeriod: currentResponse.data.salesData,
-        previousPeriod: previousResponse.data.salesData
+        currentPeriod: currentRows,
+        previousPeriod: previousRows
       });
-      
-      // Preparar datos para comparación
-      prepareComparisonData(currentResponse.data.salesData, previousResponse.data.salesData);
-      
+
+      prepareComparisonData(currentRows, previousRows);
+
       setLoading(false);
     } catch (error) {
       toast.error('Error al cargar los datos de tendencias');
@@ -133,12 +145,7 @@ const TrendsReportComponent = ({ dateRange }) => {
       };
       sortedLabels.sort((a, b) => monthOrder[a] - monthOrder[b]);
     } else if (timeframe === 'weekly') {
-      // Para etiquetas semanales, ordenar por número de semana
-      sortedLabels.sort((a, b) => {
-        const weekNumA = parseInt(a.split(' ')[1]);
-        const weekNumB = parseInt(b.split(' ')[1]);
-        return weekNumA - weekNumB;
-      });
+      sortedLabels.sort((a, b) => String(a).localeCompare(String(b)));
     }
     
     // Preparar los arrays de datos para cada período

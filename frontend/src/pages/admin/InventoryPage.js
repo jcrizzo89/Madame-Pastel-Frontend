@@ -196,9 +196,9 @@ const InventoryPage = () => {
     
     try {
       const response = await axios.post(
-        `${API_URL}/inventory/reorder`,
+        `${API_URL}/inventory/restock`,
         {
-          product: item._id,
+          productId: item._id,
           quantity: amount
         },
         { headers: { Authorization: `Bearer ${token}` }}
@@ -209,8 +209,9 @@ const InventoryPage = () => {
         invItem._id === item._id
           ? { 
               ...invItem, 
-              pendingProduction: (invItem.pendingProduction || 0) + amount,
-              inventoryId: response.data._id || invItem.inventoryId
+              currentStock: response.data?.currentStock ?? invItem.currentStock + amount,
+              pendingProduction: response.data?.pendingProduction ?? invItem.pendingProduction,
+              inventoryId: response.data?._id || invItem.inventoryId
             }
           : invItem
       ));
@@ -245,10 +246,11 @@ const InventoryPage = () => {
     
     try {
       const response = await axios.post(
-        `${API_URL}/inventory/receive`,
+        `${API_URL}/inventory/restock`,
         {
-          product: item._id,
-          quantity: amount
+          productId: item._id,
+          quantity: amount,
+          action: 'receive'
         },
         { headers: { Authorization: `Bearer ${token}` }}
       );
@@ -258,10 +260,10 @@ const InventoryPage = () => {
         invItem._id === item._id
           ? { 
               ...invItem, 
-              currentStock: invItem.currentStock + amount,
-              pendingProduction: invItem.pendingProduction - amount,
+              currentStock: response.data?.currentStock ?? (invItem.currentStock + amount),
+              pendingProduction: response.data?.pendingProduction ?? (invItem.pendingProduction - amount),
               lastRestocked: new Date(),
-              inventoryId: response.data._id || invItem.inventoryId
+              inventoryId: response.data?._id || invItem.inventoryId
             }
           : invItem
       ));
@@ -547,7 +549,7 @@ const InventoryPage = () => {
                   name="reorderLevel"
                   value={formData.reorderLevel}
                   onChange={handleInputChange}
-                  min="1"
+                  min="0"
                   required
                 />
                 <p className="admin-form-note">Cantidad mínima para considerar stock bajo</p>

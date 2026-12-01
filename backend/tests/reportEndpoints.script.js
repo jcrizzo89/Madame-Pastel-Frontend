@@ -2,7 +2,8 @@ const axios = require('axios');
 const colors = require('colors');
 
 // Configuración
-const API_URL = '${process.env.REACT_APP_API_URL}/api';
+const baseApi = (process.env.API_URL || 'http://localhost:5000').replace(/\/+$/, '');
+const API_URL = /\/api$/i.test(baseApi) ? baseApi : `${baseApi}/api`;
 const TOKEN = process.env.ADMIN_TOKEN || '';
 
 // Headers para autenticación
@@ -64,131 +65,83 @@ const testEndpoints = async () => {
   logInfo('Iniciando pruebas de endpoints de reportes...');
   
   // 1. Prueba: Estadísticas de ventas por período
-  logInfo('\nProbando endpoint: GET /orders/sales-statistics');
-  
-  const salesStatsResult = await measureResponseTime('/orders/sales-statistics', {
-    fromDate,
-    toDate,
-    groupBy: 'daily'
+  logInfo('\nProbando endpoint: GET /orders/reports/sales-stats');
+
+  const salesStatsResult = await measureResponseTime('/orders/reports/sales-stats', {
+    dateFrom: fromDate,
+    dateTo: toDate,
+    period: 'daily'
   });
-  
+
   if (salesStatsResult.success) {
     logSuccess(`Endpoint respondió en ${salesStatsResult.time}ms con estado ${salesStatsResult.status}`);
-    
-    // Validar estructura de datos
-    const { valid, missingKeys } = validateDataStructure(salesStatsResult.data, ['salesData']);
-    
-    if (valid) {
-      logSuccess('Estructura de datos correcta');
-      
-      // Analizar datos específicos
-      const { salesData } = salesStatsResult.data;
-      logInfo(`Recibidos ${salesData.length} períodos de datos`);
-      
-      if (salesData.length > 0) {
-        const firstPeriod = salesData[0];
-        const periodValidation = validateDataStructure(firstPeriod, ['period', 'amount', 'orderCount']);
-        
-        if (periodValidation.valid) {
-          logSuccess('Estructura de datos de período correcta');
-        } else {
-          logError(`Estructura de datos de período inválida. Faltan propiedades: ${periodValidation.missingKeys.join(', ')}`);
-        }
+    if (Array.isArray(salesStatsResult.data)) {
+      logSuccess(`Recibidos ${salesStatsResult.data.length} períodos de datos`);
+      if (salesStatsResult.data.length > 0) {
+        const periodValidation = validateDataStructure(salesStatsResult.data[0], ['period', 'totalSales', 'count']);
+        if (periodValidation.valid) logSuccess('Estructura de datos de período correcta');
+        else logError(`Faltan propiedades: ${periodValidation.missingKeys.join(', ')}`);
       }
-      
-      // Verificar si hay datos faltantes
-      const emptyPeriods = salesData.filter(period => period.amount === 0 && period.orderCount === 0).length;
-      logInfo(`Períodos sin ventas: ${emptyPeriods} de ${salesData.length}`);
     } else {
-      logError(`Estructura de datos inválida. Faltan propiedades: ${missingKeys.join(', ')}`);
+      logError('Se esperaba un array de períodos');
     }
   } else {
     logError(`Error en la solicitud: ${salesStatsResult.status} - ${JSON.stringify(salesStatsResult.error)}`);
   }
-  
+
   // 2. Prueba: Productos más vendidos
-  logInfo('\nProbando endpoint: GET /orders/most-sold-products');
-  
-  const mostSoldResult = await measureResponseTime('/orders/most-sold-products', {
-    fromDate,
-    toDate,
-    limit: 10,
-    sortBy: 'quantity'
+  logInfo('\nProbando endpoint: GET /orders/reports/most-sold');
+
+  const mostSoldResult = await measureResponseTime('/orders/reports/most-sold', {
+    dateFrom: fromDate,
+    dateTo: toDate,
+    limit: 10
   });
-  
+
   if (mostSoldResult.success) {
     logSuccess(`Endpoint respondió en ${mostSoldResult.time}ms con estado ${mostSoldResult.status}`);
-    
-    // Validar estructura de datos
-    const { valid, missingKeys } = validateDataStructure(mostSoldResult.data, ['products']);
-    
-    if (valid) {
-      logSuccess('Estructura de datos correcta');
-      
-      // Analizar datos específicos
-      const { products } = mostSoldResult.data;
-      logInfo(`Recibidos ${products.length} productos`);
-      
-      if (products.length > 0) {
-        const firstProduct = products[0];
-        const productValidation = validateDataStructure(firstProduct, ['_id', 'name', 'quantity', 'revenue']);
-        
-        if (productValidation.valid) {
-          logSuccess('Estructura de datos de producto correcta');
-        } else {
-          logError(`Estructura de datos de producto inválida. Faltan propiedades: ${productValidation.missingKeys.join(', ')}`);
-        }
+    if (Array.isArray(mostSoldResult.data)) {
+      logSuccess(`Recibidos ${mostSoldResult.data.length} productos`);
+      if (mostSoldResult.data.length > 0) {
+        const productValidation = validateDataStructure(mostSoldResult.data[0], ['_id', 'name', 'totalSold', 'totalRevenue']);
+        if (productValidation.valid) logSuccess('Estructura de datos de producto correcta');
+        else logError(`Faltan propiedades: ${productValidation.missingKeys.join(', ')}`);
       }
     } else {
-      logError(`Estructura de datos inválida. Faltan propiedades: ${missingKeys.join(', ')}`);
+      logError('Se esperaba un array de productos');
     }
   } else {
     logError(`Error en la solicitud: ${mostSoldResult.status} - ${JSON.stringify(mostSoldResult.error)}`);
   }
-  
+
   // 3. Prueba: Ventas por categoría
-  logInfo('\nProbando endpoint: GET /orders/sales-by-category');
-  
-  const categoryResult = await measureResponseTime('/orders/sales-by-category', {
-    fromDate,
-    toDate,
-    sortBy: 'revenue'
+  logInfo('\nProbando endpoint: GET /orders/reports/sales-by-category');
+
+  const categoryResult = await measureResponseTime('/orders/reports/sales-by-category', {
+    dateFrom: fromDate,
+    dateTo: toDate
   });
-  
+
   if (categoryResult.success) {
     logSuccess(`Endpoint respondió en ${categoryResult.time}ms con estado ${categoryResult.status}`);
-    
-    // Validar estructura de datos
-    const { valid, missingKeys } = validateDataStructure(categoryResult.data, ['categories']);
-    
-    if (valid) {
-      logSuccess('Estructura de datos correcta');
-      
-      // Analizar datos específicos
-      const { categories } = categoryResult.data;
-      logInfo(`Recibidas ${categories.length} categorías`);
-      
-      if (categories.length > 0) {
-        const firstCategory = categories[0];
-        const categoryValidation = validateDataStructure(firstCategory, ['name', 'totalQuantity', 'totalRevenue']);
-        
-        if (categoryValidation.valid) {
-          logSuccess('Estructura de datos de categoría correcta');
-        } else {
-          logError(`Estructura de datos de categoría inválida. Faltan propiedades: ${categoryValidation.missingKeys.join(', ')}`);
-        }
+    if (Array.isArray(categoryResult.data)) {
+      logSuccess(`Recibidas ${categoryResult.data.length} categorías`);
+      if (categoryResult.data.length > 0) {
+        const categoryValidation = validateDataStructure(categoryResult.data[0], ['category', 'totalQuantity', 'totalRevenue']);
+        if (categoryValidation.valid) logSuccess('Estructura de datos de categoría correcta');
+        else logError(`Faltan propiedades: ${categoryValidation.missingKeys.join(', ')}`);
       }
     } else {
-      logError(`Estructura de datos inválida. Faltan propiedades: ${missingKeys.join(', ')}`);
+      logError('Se esperaba un array de categorías');
     }
   } else {
     logError(`Error en la solicitud: ${categoryResult.status} - ${JSON.stringify(categoryResult.error)}`);
   }
-  
+
   // 4. Prueba: Resumen del dashboard
-  logInfo('\nProbando endpoint: GET /orders/dashboard-summary');
-  
-  const dashboardResult = await measureResponseTime('/orders/dashboard-summary');
+  logInfo('\nProbando endpoint: GET /orders/reports/dashboard-summary');
+
+  const dashboardResult = await measureResponseTime('/orders/reports/dashboard-summary');
   
   if (dashboardResult.success) {
     logSuccess(`Endpoint respondió en ${dashboardResult.time}ms con estado ${dashboardResult.status}`);

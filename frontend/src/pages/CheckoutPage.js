@@ -29,6 +29,7 @@ const CheckoutPage = () => {
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [showWhatsAppFallback, setShowWhatsAppFallback] = useState(false);
 
   if (!cart.items.length) {
     return (
@@ -51,22 +52,35 @@ const CheckoutPage = () => {
     const message = buildWhatsAppOrderMessage({ formData, cart });
     const targetUrl = buildWhatsAppOrderUrl(phone, message);
 
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
-    clearCart();
+    const popup = window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    if (popup) {
+      setErrorMsg('');
+      setShowWhatsAppFallback(false);
+      clearCart();
+    } else {
+      setShowWhatsAppFallback(false);
+      setErrorMsg('Tu navegador bloqueó la ventana de WhatsApp. Habilitá las ventanas emergentes e intentá nuevamente sin perder tu carrito.');
+    }
+  };
+
+  const formatCustomerAddress = () => {
+    const addressParts = [formData.address?.trim(), formData.city?.trim()].filter(Boolean);
+    const zip = formData.zipCode?.trim();
+    return `${addressParts.join(', ')}${zip ? ` (CP: ${zip})` : ''}`;
   };
 
   const handleMercadoPagoPayment = async () => {
     setIsProcessing(true);
     setErrorMsg('');
+    setShowWhatsAppFallback(false);
 
     try {
-      // 1. Guardar la orden en la base de datos
       const orderPayload = {
         customer: {
           name: formData.name,
           email: formData.email,
           phone: formData.phone,
-          address: `${formData.address}, ${formData.city} (CP: ${formData.zipCode})`
+          address: formatCustomerAddress()
         },
         products: cart.items.map((item) => ({
           productId: item.id || item._id,
@@ -75,30 +89,57 @@ const CheckoutPage = () => {
           quantity: item.quantity
         })),
         paymentMethod: 'mercadopago',
+        deliveryDate: formData.deliveryDate,
+        deliveryTime: formData.deliveryTime,
         pickupDate: formData.deliveryDate || new Date().toISOString(),
         notes: formData.notes
       };
 
       const orderRes = await axios.post(`${API_URL}/orders`, orderPayload);
-      const createdOrder = orderRes.data;
+      const createdOrder = orderRes.data || {};
+      const orderId = createdOrder._id || createdOrder.id;
+      const orderToken = createdOrder.orderToken;
 
-      // 2. Generar la preferencia de pago en Mercado Pago
-      const prefRes = await axios.post(`${API_URL}/payments/preference`, {
-        orderId: createdOrder._id || createdOrder.id
-      });
+      let initPoint = createdOrder.initPoint;
+      if (!initPoint && orderId) {
+        const prefRes = await axios.post(
+          `${API_URL}/payments/preference`,
+          { orderId },
+          orderToken ? { headers: { 'X-Order-Token': orderToken } } : undefined
+        );
+        initPoint = prefRes.data?.initPoint;
+      }
 
-      if (prefRes.data && prefRes.data.initPoint) {
+      if (initPoint) {
+        if (orderId && orderToken) {
+          try {
+            sessionStorage.setItem(`orderToken:${orderId}`, orderToken);
+          } catch (_) {
+            // Ignorar errores de almacenamiento del navegador
+          }
+        }
         clearCart();
-        window.location.href = prefRes.data.initPoint;
+        window.location.href = initPoint;
         return;
       }
 
       throw new Error('No se recibió la URL de pago de Mercado Pago');
     } catch (err) {
-      console.warn('Mercado Pago no disponible, activando WhatsApp fallback:', err);
-      setErrorMsg(
-        'El cobro automático directo con tarjeta no está activo en este momento. Te derivamos a WhatsApp para confirmar tu pedido y coordinar el pago sin perder tus datos.'
-      );
+      const status = err?.response?.status;
+      const code = err?.response?.data?.code;
+      const serverMessage = err?.response?.data?.message;
+
+      if (status === 409 || code === 'stock' || status === 400 || code === 'validation') {
+        setErrorMsg(serverMessage || 'Revisá los datos o la disponibilidad de los productos del carrito.');
+        setShowWhatsAppFallback(false);
+      } else {
+        console.warn('Mercado Pago no disponible, activando WhatsApp fallback:', err);
+        setShowWhatsAppFallback(true);
+        setErrorMsg(
+          serverMessage ||
+            'El cobro automático directo con tarjeta no está activo en este momento. Podés continuar por WhatsApp para confirmar tu pedido sin perder tu carrito.'
+        );
+      }
       setIsProcessing(false);
     }
   };
@@ -316,15 +357,17 @@ const CheckoutPage = () => {
               }}
               role="alert"
             >
-              <p style={{ margin: 0, marginBottom: '0.6rem' }}>{errorMsg}</p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleWhatsAppPayment}
-                style={{ cursor: 'pointer' }}
-              >
-                Continuar por WhatsApp ahora
-              </button>
+              <p style={{ margin: 0, marginBottom: showWhatsAppFallback ? '0.6rem' : 0 }}>{errorMsg}</p>
+              {showWhatsAppFallback && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleWhatsAppPayment}
+                  style={{ cursor: 'pointer' }}
+                >
+                  Continuar por WhatsApp ahora
+                </button>
+              )}
             </div>
           )}
 

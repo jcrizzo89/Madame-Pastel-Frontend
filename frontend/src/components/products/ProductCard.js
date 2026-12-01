@@ -2,20 +2,14 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { FaShoppingCart, FaEye } from 'react-icons/fa';
+import { computeUnitPrice, isOnPromotion } from '../../utils/pricing';
 import './ProductCard.css';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
 
-  // Verificar si el producto está en promoción
-  const isOnPromotion = Boolean(
-    product.isPromotion || (product.seasonalPromotion && product.isPromotionActive)
-  );
-
-  // Calcular el precio con descuento si está en promoción
-  const discountedPrice = isOnPromotion && product.discountPercentage > 0
-    ? product.price * (1 - (product.discountPercentage / 100))
-    : product.price;
+  const onPromotion = isOnPromotion(product);
+  const discountedPrice = computeUnitPrice(product);
 
   const handleAddToCart = (e) => {
     e.preventDefault();
@@ -23,8 +17,8 @@ const ProductCard = ({ product }) => {
       ...product,
       id: product._id || product.id,
       price: discountedPrice,
-      originalPrice: isOnPromotion ? product.price : undefined,
-      isOnPromotion
+      originalPrice: onPromotion ? product.price : undefined,
+      isOnPromotion: onPromotion
     });
   };
 
@@ -41,7 +35,7 @@ const ProductCard = ({ product }) => {
   return (
     <div className="product-card">
       {/* Badge de promoción */}
-      {isOnPromotion && (
+      {onPromotion && (
         <div className="product-badge">
           {product.discountPercentage || 0}% OFF
         </div>
@@ -78,6 +72,7 @@ const ProductCard = ({ product }) => {
               title="Agregar al carrito"
               aria-label={`Agregar ${product.name} al carrito`}
               type="button"
+              disabled={product.inStock === false}
             >
               <FaShoppingCart aria-hidden="true" /> <span>Agregar</span>
             </button>
@@ -105,7 +100,7 @@ const ProductCard = ({ product }) => {
 
         <div className="product-bottom">
           <div className="product-price">
-            {isOnPromotion ? (
+            {onPromotion ? (
               <>
                 <span className="original-price">{product.madeToOrder ? 'Desde ' : ''}${formatPrice(product.price)}</span>
                 <span className="discount-price">{product.madeToOrder ? 'Desde ' : ''}${formatPrice(discountedPrice)}</span>

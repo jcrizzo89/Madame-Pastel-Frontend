@@ -12,7 +12,8 @@ const ProductSchema = new mongoose.Schema({
   },
   price: {
     type: Number,
-    required: true
+    required: true,
+    min: 0
   },
   image: {
     type: String,
@@ -25,7 +26,8 @@ const ProductSchema = new mongoose.Schema({
   stock: {
     type: Number,
     required: true,
-    default: 0
+    default: 0,
+    min: 0
   },
   madeToOrder: {
     type: Boolean,
@@ -49,7 +51,9 @@ const ProductSchema = new mongoose.Schema({
   },
   discountPercentage: {
     type: Number,
-    default: 0
+    default: 0,
+    min: 0,
+    max: 100
   },
   // Campos para promociones temporales
   seasonalPromotion: {

@@ -1,5 +1,5 @@
 // Service Worker para PWA Madame Pastel
-const CACHE_NAME = 'madame-pastel-v1';
+const CACHE_NAME = 'madame-pastel-v2';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -51,7 +51,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Activos estáticos y navegación: Stale-While-Revalidate
+  // Navegación HTML: Network First para evitar servir un index.html obsoleto
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Activos estáticos con hash: Stale-While-Revalidate
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       const fetchPromise = fetch(request)

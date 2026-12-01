@@ -11,6 +11,8 @@ import {
 } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
 import { toast } from 'react-toastify';
+import { API_URL } from '../../../utils/constants';
+import { getAdminAuthConfig } from '../../../utils/adminAuth';
 
 // Registrar los componentes de ChartJS necesarios
 ChartJS.register(
@@ -49,8 +51,19 @@ const InventoryReportComponent = () => {
   const fetchInventoryData = async () => {
     setLoading(true);
     try {
-      const response = await axios.get('/api/products/inventory');
-      setInventoryData(response.data.products);
+      const response = await axios.get(`${API_URL}/inventory`, getAdminAuthConfig());
+      const rawItems = Array.isArray(response.data) ? response.data : (response.data?.products || []);
+      const normalized = rawItems.map(item => ({
+        _id: item._id,
+        name: item.product?.name || item.name || 'Producto',
+        description: item.product?.description || item.description || '',
+        category: item.product?.category || item.category || 'Sin categoría',
+        stock: item.currentStock ?? item.stock ?? 0,
+        price: item.product?.price ?? item.price ?? 0,
+        image: item.product?.image || item.image || '',
+        totalSold: item.totalSold ?? 0
+      }));
+      setInventoryData(normalized);
       setLoading(false);
     } catch (error) {
       toast.error('Error al cargar los datos de inventario');
@@ -61,8 +74,9 @@ const InventoryReportComponent = () => {
 
   const fetchCategories = async () => {
     try {
-      const response = await axios.get('/api/categories');
-      setCategories(response.data.categories);
+      const response = await axios.get(`${API_URL}/categories`);
+      const list = Array.isArray(response.data) ? response.data : (response.data?.categories || []);
+      setCategories(list);
     } catch (error) {
       console.error('Error fetching categories:', error);
     }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Route, Routes, Navigate } from 'react-router-dom';
+import { Route, Routes, Navigate, useLocation } from 'react-router-dom';
 
 // Componentes de administración
 import AdminLayout from '../components/admin/AdminLayout';
@@ -17,34 +17,43 @@ import PromotionsPage from '../pages/admin/PromotionsPage';
 import NotificationsPage from '../pages/admin/NotificationsPage';
 import UsersPage from '../pages/admin/UsersPage';
 import { canAccessAdminPath, getDefaultAdminPath } from '../utils/adminAccess';
+import { clearAdminSession, getStoredAdminUser, isValidAdminToken } from '../utils/adminAuth';
 
 // Componente para rutas protegidas
-const ProtectedRoute = ({ children }) => {
-  const isAuthenticated = localStorage.getItem('adminToken');
-  return isAuthenticated ? children : <Navigate to="/admin/login" />;
+const ProtectedRoute = ({ loginPath, children }) => {
+  const token = localStorage.getItem('adminToken');
+  const { corrupt } = getStoredAdminUser();
+  if (!isValidAdminToken(token) || corrupt) {
+    clearAdminSession();
+    return <Navigate to={loginPath} replace />;
+  }
+  return children;
 };
 
 const RoleProtectedRoute = ({ path, children }) => {
-  const user = JSON.parse(localStorage.getItem('adminUser') || '{}');
+  const { user } = getStoredAdminUser();
   return canAccessAdminPath(user.role, path) ? children : <Navigate to={getDefaultAdminPath(user.role)} replace />;
 };
 
 const AdminHomeRedirect = () => {
-  const user = JSON.parse(localStorage.getItem('adminUser') || '{}');
+  const { user } = getStoredAdminUser();
   return <Navigate to={getDefaultAdminPath(user.role)} replace />;
 };
 
 const AdminRoutes = () => {
+  const { pathname } = useLocation();
+  const loginPath = pathname === '/admin' || pathname.startsWith('/admin/') ? '/admin/login' : '/login';
+
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/logout" element={<LogoutPage />} />
-      
+
       {/* Rutas protegidas con AdminLayout como wrapper */}
-      <Route 
-        path="/" 
+      <Route
+        path="/"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute loginPath={loginPath}>
             <AdminLayout />
           </ProtectedRoute>
         }
@@ -62,7 +71,7 @@ const AdminRoutes = () => {
         <Route path="settings" element={<RoleProtectedRoute path="/admin/settings"><SettingsPage /></RoleProtectedRoute>} />
         <Route path="users" element={<RoleProtectedRoute path="/admin/users"><UsersPage /></RoleProtectedRoute>} />
       </Route>
-      
+
       {/* Redirección por defecto para rutas no encontradas dentro de /admin */}
       <Route path="*" element={<Navigate to="/admin/dashboard" />} />
     </Routes>

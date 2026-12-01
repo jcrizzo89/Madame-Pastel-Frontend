@@ -6,7 +6,7 @@ Revisión inicial: 8 de noviembre de 2026. Incluye el código local y una lectur
 
 Hay una tienda React/Express/MongoDB con catálogo, promociones, carrito, checkout, pagos, administración, reportes y stock. La URL de Render publicada presenta una portada de marca con productos, precios e Instagram. La copia local está en estado de trabajo y no coincide completamente con la tienda publicada. Por eso no se debe publicar el build local encima del sitio existente sin comparar y aprobar el resultado.
 
-El proyecto aún no está listo para vender: el checkout local genera IDs y preferencias de pago ficticios, el servidor de pedidos no valida el precio ni el stock contra el producto, y las rutas administrativas de productos y registro de administradores tienen controles insuficientes. Además, hay valores de muestra para catálogo, Instagram, datos comerciales y entrega.
+El proyecto está en proceso de cierre para producción: el checkout soporta pagos reales con Mercado Pago (creación de pedido con reserva atómica de stock, preferencia de pago, `X-Order-Token` y webhook) y derivación a WhatsApp para transferencia o efectivo contra entrega. Se corrigieron los controles de acceso, validación de precios/fechas en servidor y configuración de despliegue.
 
 ## Agent-Hub: qué conservar
 
@@ -77,7 +77,7 @@ Fuentes oficiales consultadas: [Render Free](https://render.com/docs/free), [lí
 
 ## Bloqueos abiertos para completar la venta y el despliegue
 
-- La web ahora tiene el configurador de tortas y pedidos por WhatsApp, pero no conserva los pedidos dentro del sistema ni procesa pagos en línea. Ese es el flujo temporal elegido.
+- La web cuenta con el configurador de tortas a medida (`/armar-torta`) por WhatsApp y un checkout completo con persistencia de pedidos, reserva atómica de stock y cobro en línea con Mercado Pago (además de transferencia y efectivo contra entrega coordinados por WhatsApp).
 - Se conserva la navegación de Catálogo y Promociones como pidió la usuaria; mostrará datos de la base cuando esta se conecte, sin productos de muestra.
 - El catálogo general de productos de la tienda y sus precios/fotos aún necesita confirmación; no tomé los precios de tortas como catálogo completo.
 - El costo/zonas/días de envío, anticipación, condiciones para efectivo y textos de privacidad/cancelación siguen pendientes. Se informan como “a confirmar” donde impactan al cliente.

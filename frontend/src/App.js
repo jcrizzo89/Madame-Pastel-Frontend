@@ -1,7 +1,9 @@
-import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import axios from 'axios';
 import { CartProvider } from './context/CartContext';
 import { ConfigProvider } from './context/ConfigContext';
+import { API_ENDPOINTS } from './utils/constants';
 import './styles/global.css';
 import './styles/layout.css';
 
@@ -31,12 +33,33 @@ import NotFoundPage from './pages/NotFoundPage';
 // Importación diferida (lazy load) de rutas de administrador para no sobrecargar el bundle de la tienda pública
 const AdminRoutes = React.lazy(() => import('./routes/AdminRoutes'));
 
+const resolvePublicPageName = (pathname) => {
+  if (pathname === '/') return 'home';
+  if (pathname.startsWith('/productos')) return 'products';
+  if (pathname.startsWith('/promociones')) return 'promotions';
+  if (pathname.startsWith('/carrito')) return 'cart';
+  if (pathname.startsWith('/checkout')) return 'checkout';
+  if (pathname.startsWith('/contacto')) return 'contact';
+  return null;
+};
+
+const PageVisitTracker = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const page = resolvePublicPageName(pathname);
+    if (!page || typeof axios?.post !== 'function') return;
+    Promise.resolve(axios.post(API_ENDPOINTS.STATISTICS.PAGE_VISIT, { page })).catch(() => {});
+  }, [pathname]);
+  return null;
+};
+
 function App() {
   return (
     <ConfigProvider>
       <CartProvider>
         <Router>
           <ScrollToTop />
+          <PageVisitTracker />
           <div className="App">
             {/* Contenido principal del sitio (solo se muestra si no estamos en rutas de admin) */}
             <Routes>
