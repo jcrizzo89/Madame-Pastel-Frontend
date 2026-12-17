@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ProductCard from '../components/products/ProductCard';
 import { PLACEHOLDER_IMAGES } from '../utils/constants';
 import {
@@ -42,33 +42,45 @@ export default function ProductsPage() {
   const bannerTitle = config?.siteSettings?.productsBannerTitle || 'Nuestros productos';
   const bannerSubtitle = config?.siteSettings?.productsBannerSubtitle || 'Consultá disponibilidad y coordiná el envío por WhatsApp.';
 
-  useEffect(() => {
-    let active = true;
+  const isMountedRef = useRef(true);
 
-    if (isProductsCacheFresh()) {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const loadProducts = useCallback(({ forceRefresh = false } = {}) => {
+    if (!forceRefresh && isProductsCacheFresh()) {
       setLoading(false);
-      return () => {
-        active = false;
-      };
+      return;
     }
 
-    fetchProductsWithCache()
+    if (forceRefresh || !getCachedProductsSnapshot()) {
+      setLoading(true);
+    }
+    setError(false);
+
+    fetchProductsWithCache({ forceRefresh })
       .then((data) => {
-        if (!active) return;
+        if (!isMountedRef.current) return;
         setProducts(data.map(mapCatalogProduct));
         setError(false);
       })
       .catch(() => {
-        if (active && !getCachedProductsSnapshot()) setError(true);
+        if (isMountedRef.current && (!getCachedProductsSnapshot() || forceRefresh)) {
+          setError(true);
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (isMountedRef.current) setLoading(false);
       });
-
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
 
   const categories = [...new Set(products.map((item) => item.category).filter(Boolean))];
 
@@ -131,9 +143,19 @@ export default function ProductsPage() {
         {loading ? (
           <p className="loading-message">Cargando productos...</p>
         ) : error ? (
-          <p className="no-results">
-            No pudimos cargar el catálogo. Volvé a intentar más tarde o escribinos por WhatsApp.
-          </p>
+          <div className="no-results text-center" style={{ padding: '40px 20px' }}>
+            <p>
+              No pudimos cargar el catálogo. Volvé a intentar más tarde o escribinos por WhatsApp.
+            </p>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ marginTop: '16px' }}
+              onClick={() => loadProducts({ forceRefresh: true })}
+            >
+              Reintentar
+            </button>
+          </div>
         ) : (
           <>
             <div className="results-info">

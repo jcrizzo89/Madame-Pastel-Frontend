@@ -34,9 +34,30 @@ if (process.env.NODE_ENV === 'production' && (!process.env.FRONTEND_URL || !proc
 app.use(helmet());
 
 // CORS configuration
-const allowedOrigins = process.env.FRONTEND_URL
-  ? [process.env.FRONTEND_URL.trim()]
-  : (process.env.NODE_ENV === 'production' ? [] : '*');
+const parseAllowedOrigins = (frontendUrl = process.env.FRONTEND_URL, nodeEnv = process.env.NODE_ENV) => {
+  if (frontendUrl && String(frontendUrl).trim()) {
+    return String(frontendUrl)
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+  }
+  return nodeEnv === 'production' ? [] : '*';
+};
+
+const createDbReadinessMiddleware = (mongooseInstance = mongoose, { bypassInTest = true } = {}) => (req, res, next) => {
+  if (bypassInTest && process.env.NODE_ENV === 'test') {
+    return next();
+  }
+  if (mongooseInstance.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: 'Base de datos temporalmente no disponible. Intentá nuevamente en unos segundos.'
+    });
+  }
+  return next();
+};
+
+const allowedOrigins = parseAllowedOrigins();
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
@@ -90,6 +111,7 @@ app.get('/', (req, res) => {
 });
 
 // Routes
+app.use('/api', createDbReadinessMiddleware());
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/users', userRoutes);
@@ -121,5 +143,8 @@ if (process.env.NODE_ENV !== 'test') {
     expireStaleOrders().catch(err => console.error('Order expiration sweep failed:', err));
   }, sweepIntervalMs).unref();
 }
+
+app.parseAllowedOrigins = parseAllowedOrigins;
+app.createDbReadinessMiddleware = createDbReadinessMiddleware;
 
 module.exports = app;

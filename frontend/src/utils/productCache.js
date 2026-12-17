@@ -60,10 +60,25 @@ export const isProductsCacheFresh = () => {
   return Date.now() - inMemoryTimestamp < CACHE_TTL_MS;
 };
 
+const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
+
+const isTransientCatalogError = (err) => {
+  if (!err) return false;
+  if (!err.response) return true;
+  return TRANSIENT_STATUS_CODES.has(err.response.status);
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
- * Obtiene todos los productos deduplicando peticiones concurrentes y guardando en caché.
+ * Obtiene todos los productos deduplicando peticiones concurrentes, reintentando ante
+ * errores transitorios (por ejemplo cold start en Render Free) y guardando en caché.
  */
-export const fetchProductsWithCache = async ({ forceRefresh = false } = {}) => {
+export const fetchProductsWithCache = async ({
+  forceRefresh = false,
+  retries = 2,
+  retryDelayMs = 2000
+} = {}) => {
   if (!forceRefresh && isProductsCacheFresh()) {
     return inMemoryProducts;
   }
@@ -72,19 +87,34 @@ export const fetchProductsWithCache = async ({ forceRefresh = false } = {}) => {
     return inFlightPromise;
   }
 
-  inFlightPromise = axios
-    .get(`${API_URL}/products`)
-    .then(({ data }) => {
-      const list = Array.isArray(data) ? data : [];
-      const now = Date.now();
-      inMemoryProducts = list;
-      inMemoryTimestamp = now;
-      writeStorageCache(list, now);
-      return list;
-    })
-    .finally(() => {
-      inFlightPromise = null;
-    });
+  const runRequest = async () => {
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        const { data } = await axios.get(`${API_URL}/products`);
+        const list = Array.isArray(data) ? data : [];
+        const now = Date.now();
+        inMemoryProducts = list;
+        inMemoryTimestamp = now;
+        writeStorageCache(list, now);
+        return list;
+      } catch (err) {
+        lastError = err;
+        if (attempt < retries && isTransientCatalogError(err)) {
+          if (retryDelayMs > 0) {
+            await sleep(retryDelayMs * (attempt + 1));
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastError;
+  };
+
+  inFlightPromise = runRequest().finally(() => {
+    inFlightPromise = null;
+  });
 
   return inFlightPromise;
 };

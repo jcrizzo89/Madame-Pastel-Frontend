@@ -1,7 +1,7 @@
 services:
   - type: web
     runtime: static
-    name: madame-pastel-preview
+    name: madame-pastel-web
     rootDir: frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: build
@@ -13,7 +13,7 @@ services:
       - key: REACT_APP_API_URL
         fromService:
           type: web
-          name: madame-pastel-api-preview
+          name: madame-pastel-api
           envVarKey: RENDER_EXTERNAL_URL
     routes:
       - type: rewrite
@@ -22,7 +22,7 @@ services:
 
   - type: web
     runtime: node
-    name: madame-pastel-api-preview
+    name: madame-pastel-api
     plan: free
     rootDir: backend
     buildCommand: npm ci
@@ -42,10 +42,10 @@ services:
       - key: FRONTEND_URL
         fromService:
           type: web
-          name: madame-pastel-preview
+          name: madame-pastel-web
           envVarKey: RENDER_EXTERNAL_URL
       - key: BACKEND_URL
         fromService:
           type: web
-          name: madame-pastel-api-preview
+          name: madame-pastel-api
           envVarKey: RENDER_EXTERNAL_URL
